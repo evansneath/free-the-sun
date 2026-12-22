@@ -3,7 +3,96 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Free The Sun — Home Solar & Battery Estimator</title>
+    <title>Free The Sun — Free Open-Source Home Solar &amp; Battery Simulator</title>
+
+    <!-- Primary SEO -->
+    <meta
+      name="description"
+      content="Free, open-source, 100% browser-based home solar and battery sizing simulator. Draw your roof on satellite imagery, simulate 8,760 hours of local historical weather, compare US utility tariffs across all 50 states (TOU, NEM 3.0, zero-export, off-grid), and model Cash vs. Solar Loan NPV — with zero login or tracking."
+    />
+    <meta
+      name="keywords"
+      content="solar calculator, home battery calculator, open source solar simulator, NEM 3.0 calculator, time of use battery sizing, off-grid solar estimator, zero export solar, solar loan vs cash NPV, rooftop solar design, Powerwall simulator, free solar calculator no email"
+    />
+    <meta name="author" content="Evan Sneath" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#F5F3EE" />
+    <link rel="canonical" href="__SITE_URL__/" />
+
+    <!-- Favicon & Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Free The Sun" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:title" content="Free The Sun — Open-Source Home Solar &amp; Battery Simulator" />
+    <meta
+      property="og:description"
+      content="Model your actual roof on satellite imagery, 8,760 hours of local weather, 150+ US utility tariffs (TOU, NEM 3.0, zero-export, off-grid), EV fleets, and Cash vs. Loan NPV — 100% in your browser with zero login or lead-gen."
+    />
+    <meta property="og:image" content="__SITE_URL__/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Free The Sun web application showing satellite rooftop solar layout, 24-hour battery and utility tariff simulation, and 25-year financial cashflow comparison"
+    />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Free The Sun — Open-Source Home Solar &amp; Battery Simulator" />
+    <meta
+      name="twitter:description"
+      content="100% client-side, zero-login home solar &amp; battery simulator with satellite roof drawing, 8,760-hour local weather, 50-state US utility tariffs, and Cash vs. Loan NPV."
+    />
+    <meta name="twitter:image" content="__SITE_URL__/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Free The Sun home solar and battery sizing simulator interface"
+    />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Free The Sun",
+        "alternateName": "Free The Sun Home Solar & Battery Simulator",
+        "url": "__SITE_URL__/",
+        "image": "__SITE_URL__/og-image.png",
+        "description": "Open-source, 100% client-side home solar and battery sizing, 8,760-hour weather physics simulation, US utility tariff comparison (all 50 states + DC), and 25-year Cash vs. Loan financial analyzer.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any (Web Browser)",
+        "browserRequirements": "Requires JavaScript",
+        "softwareVersion": "__APP_VERSION__",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+        "author": {
+          "@type": "Person",
+          "name": "Evan Sneath",
+          "url": "https://github.com/evansneath"
+        },
+        "codeRepository": "https://github.com/evansneath/free-the-sun",
+        "featureList": [
+          "Interactive satellite roof polygon drawing and physical panel packing",
+          "8,760-hour local historical weather, POA irradiance, thermal, and snow shedding physics",
+          "150+ US utility providers across all 50 states and DC including TOU, NEM 3.0 Net Billing, Zero-Export, and Off-Grid modes",
+          "Multi-EV household daily commute load modeling",
+          "25-year Cash vs. Solar Loan NPV, dealer fee, opportunity cost, and P10-P90 sensitivity analysis",
+          "100% local browser execution with zero tracking, no login, JSON export/import, and PDF reports"
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,6 +102,21 @@
   </head>
   <body class="bg-[#F5F3EE] text-[#171917] antialiased selection:bg-[#C45514]/20 selection:text-[#171917]">
     <div id="root"></div>
+    <noscript>
+      <main style="max-width: 720px; margin: 48px auto; padding: 24px; font-family: sans-serif; line-height: 1.6;">
+        <h1>Free The Sun — Open-Source Home Solar &amp; Battery Simulator</h1>
+        <p>
+          Free The Sun is a 100% browser-based rooftop solar and home battery sizing tool with
+          zero tracking, no accounts, and no lead-generation forms. Enable JavaScript to draw roof
+          planes on satellite imagery, simulate 8,760 hours of local weather, compare utility rate
+          plans across all 50 US states (TOU, NEM 3.0, zero-export, and off-grid), and model
+          25-year Cash vs. Solar Loan financials.
+        </p>
+        <p>
+          Source code: <a href="https://github.com/evansneath/free-the-sun">github.com/evansneath/free-the-sun</a>
+        </p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

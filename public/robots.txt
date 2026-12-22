@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://evansneath.github.io/free-the-sun/sitemap.xml

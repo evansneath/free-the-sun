@@ -6,16 +6,34 @@ import tailwindcss from '@tailwindcss/vite'
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
   version?: string
 }
+const appVersion = pkg.version ?? '1.9.0'
 
 // Normalize optional VITE_BASE_PATH (used automatically by GitHub Pages deploys; defaults to '/')
 const rawBase = (process.env.VITE_BASE_PATH ?? '/').trim().replace(/\/+$/, '')
 const base = rawBase ? `${rawBase}/` : '/'
 
+// Canonical public origin + path for Open Graph, Twitter Card, and JSON-LD absolute URLs
+const rawSiteUrl = (process.env.VITE_SITE_URL ?? '').trim().replace(/\/+$/, '')
+const siteUrl = /^https?:\/\//i.test(rawSiteUrl)
+  ? rawSiteUrl
+  : 'https://evansneath.github.io/free-the-sun'
+
 export default defineConfig({
   base,
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'inject-site-meta',
+      transformIndexHtml(html) {
+        return html
+          .replaceAll('__SITE_URL__', siteUrl)
+          .replaceAll('__APP_VERSION__', appVersion)
+      },
+    },
+  ],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version ?? '1.1.0'),
+    __APP_VERSION__: JSON.stringify(appVersion),
   },
   build: {
     rollupOptions: {

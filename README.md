@@ -82,6 +82,7 @@ Copy [`.env.example`](./.env.example) to `.env` if you want to customize optiona
 | --- | --- | --- |
 | `VITE_GOOGLE_MAPS_API_KEY` | Enables optional Google Maps satellite view alongside free Esri imagery | *(empty — uses free Esri/Leaflet)* |
 | `VITE_BASE_PATH` | Public base URL path for subpath deployments (e.g. `/free-the-sun/`) | `/` |
+| `VITE_SITE_URL` | Canonical public URL for Open Graph, Twitter Card, and JSON-LD metadata | GitHub Pages URL |
 | `VITE_TIP_JAR_URL` | Creator support link shown in the UI | GitHub Sponsors URL |
 | `VITE_SOURCE_REPO_URL` | Source repository link shown in the footer | This GitHub repo |
 

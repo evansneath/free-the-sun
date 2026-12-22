@@ -78,6 +78,7 @@ jobs:
       - name: Build production bundle for GitHub Pages
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_SITE_URL: ${{ vars.VITE_SITE_URL || format('{0}{1}', steps.pages.outputs.origin, steps.pages.outputs.base_path) }}
           VITE_GOOGLE_MAPS_API_KEY: ${{ vars.VITE_GOOGLE_MAPS_API_KEY }}
           VITE_TIP_JAR_URL: ${{ vars.VITE_TIP_JAR_URL }}
           VITE_SOURCE_REPO_URL: ${{ vars.VITE_SOURCE_REPO_URL }}
