@@ -9,11 +9,13 @@ export const APP_VERSION = `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VE
  * Set via `VITE_TIP_JAR_URL` in `.env` or update the fallback string below directly.
  */
 export const TIP_JAR_URL =
-  ((import.meta.env.VITE_TIP_JAR_URL as string | undefined) ?? 'https://github.com/sponsors/evansneath').trim()
+  (import.meta.env.VITE_TIP_JAR_URL as string | undefined)?.trim() ||
+  'https://github.com/sponsors/evansneath'
 
 /**
  * Optional link to the open-source repository (e.g. GitHub URL).
  * Set via `VITE_SOURCE_REPO_URL` in `.env` or update the fallback string below directly.
  */
 export const SOURCE_REPO_URL =
-  ((import.meta.env.VITE_SOURCE_REPO_URL as string | undefined) ?? 'https://github.com/evansneath/free-the-sun').trim()
+  (import.meta.env.VITE_SOURCE_REPO_URL as string | undefined)?.trim() ||
+  'https://github.com/evansneath/free-the-sun'
