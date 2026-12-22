@@ -1,0 +1,51 @@
+Free The Sun — Home Solar & Battery Sizing Estimator
+Copyright (C) 2026 Evan Sneath
+Repository: https://github.com/evansneath/free-the-sun
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License, version 3
+(AGPL-3.0-only), as published by the Free Software Foundation. See the
+LICENSE file in the root of this repository for the full license text.
+
+========================================================================
+Additional Terms under Section 7 of the GNU AGPL v3.0
+========================================================================
+
+In accordance with Section 7 of the GNU Affero General Public License,
+version 3, the following additional non-permissive terms apply to all
+copies, modified versions, and network deployments of Free The Sun:
+
+1. Preservation of Attribution & Appropriate Legal Notices (Section 7(b))
+   Any distribution, deployment, or modified version of Free The Sun—
+   including web or network-hosted instances—must preserve the visible
+   "Appropriate Legal Notices" and author attribution in the interactive
+   user interface (such as the footer notice crediting "Free The Sun",
+   its copyright holder, the absence of warranty, the GNU AGPL-3.0
+   license, and a prominent link to view the license and corresponding
+   source code). Removing or obscuring these notices for white-labeling
+   or rebranding is not permitted under this License.
+
+2. Origin & Modified Version Marking (Section 7(c))
+   You may not misrepresent the origin of this software. Modified
+   versions conveyed or made available over a network must clearly and
+   prominently indicate that they have been modified from the original
+   Free The Sun project, along with a relevant modification date and
+   prominent access to the complete Corresponding Source under Section 13
+   of the GNU AGPL-3.0.
+
+3. Trademarks & Endorsement (Section 7(d) & 7(e))
+   This License does not grant permission to use the trade names,
+   trademarks, service marks, or logos of "Free The Sun" or its author
+   (including to imply endorsement or official affiliation), except as
+   reasonably required to satisfy the attribution and origin notices
+   above.
+
+========================================================================
+Commercial & White-Label Licensing
+========================================================================
+
+Commercial use of Free The Sun is permitted under the GNU AGPL-3.0 and
+the Additional Terms above. If you wish to obtain a separate commercial
+or white-label license without the copyleft or attribution requirements
+of the GNU AGPL-3.0, please contact the copyright holder via GitHub
+(https://github.com/evansneath).

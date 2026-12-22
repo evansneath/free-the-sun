@@ -1,0 +1,91 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  :root {
+    --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f5f3ee;
+    color: #171917;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Technical range input styling */
+input[type='range'] {
+  accent-color: #c45514;
+}
+
+/* Leaflet map refinements */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: #14171a;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  background: rgba(23, 25, 23, 0.78) !important;
+  color: rgba(245, 243, 238, 0.75) !important;
+}
+
+.leaflet-control-attribution a {
+  color: #f5f3ee !important;
+}
+
+.roof-label-tooltip {
+  background: #171917 !important;
+  border: 1px solid #d9d4c9 !important;
+  color: #f5f3ee !important;
+  border-radius: 3px !important;
+  padding: 2px 6px !important;
+  font-size: 11px !important;
+  font-family: var(--font-mono) !important;
+  box-shadow: none !important;
+}
+
+.roof-label-tooltip::before {
+  display: none !important;
+}
+
+/* Minimal scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(90, 95, 90, 0.3);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(90, 95, 90, 0.52);
+}
+
+/* Clean print / Save-as-PDF layout */
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 0.45in;
+  }
+
+  body {
+    background-color: #ffffff !important;
+    color: #171917 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
