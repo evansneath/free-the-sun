@@ -16,10 +16,10 @@ Free The Sun runs entirely in the browser with no backend server and no mandator
 ### Core Capabilities
 - **8,760-Hour Physics & Weather Simulation:** Uses 3-year historical Open-Meteo ERA5/IFS hourly archive data (aligned to local IANA timezone & DST) to model Plane-of-Array (POA) irradiance, Hay-Davies diffuse sky, ASHRAE glass reflection, Faiman wind-cooled cell temperature, and tilt-dependent rooftop snow shedding.
 - **Satellite Roof Mapping & Panel Packing:** Free high-resolution Esri World Imagery + Leaflet polygon drawing (with optional Google Maps JS API support), concave-safe physical panel packing, setback enforcement, and directional shade-aware placement.
-- **Nationwide Utility & Tariff Engine (All 50 US States + DC):** Includes 154 pre-configured utility providers (226 rate plans) covering flat, seasonal, Time-of-Use (TOU), inclining/declining block tiers, peak demand charges, 6-holiday US TOU exemptions, 1:1 net metering, dollar credit banks, **Net Billing (NEM 3.0 + Non-Bypassable Charges)**, **Zero-Export**, and **Standalone Off-Grid** multi-day winter storm autonomy—plus an interactive Rate Plan Manager with JSON import/export.
-- **Household & EV Fleet Load Modeling:** Derives 24-hour weekday/weekend load curves from home size, HVAC (including dual-fuel heat pumps), appliances, humidity equipment, and up to 6 configurable EVs (commute distance, efficiency, overhead, charger kW, winter range loss, and start-hour staggering).
-- **25-Year Financial & Opportunity-Cost Modeling:** Models panel degradation, battery fade & mid-life pack swaps, utility inflation, tax credits, flat rebates, Virtual Power Plant (VPP) credits, **Cash vs. Solar Loan** amortization (including dealer fee gross-up & Month-18 incentive re-amortization), retained-cash compound investment returns (**NPV** & break-even return), and **P10–P90** sensitivity bands.
-- **Portable Projects:** Client-side browser persistence, JSON project export/import, and formatted print-to-PDF assessment reports.
+- **Nationwide Utility & Tariff Engine (All 50 US States + DC):** Includes 154 pre-configured utility providers (229 rate plans, including 122 seasonal Summer/Winter schedules) covering flat, seasonal, 2- and 3-period Time-of-Use (TOU) with Super Off-Peak windows, inclining/declining block tiers, seasonal peak demand charges & split windows, 6-holiday US TOU exemptions, 1:1 net metering, dollar credit banks, **Net Billing (NEM 3.0 + Non-Bypassable Charges)**, **Zero-Export**, and **Standalone Off-Grid** multi-day winter storm autonomy—plus an interactive Rate Plan Manager with season-month/demand editing and JSON import/export.
+- **Household, EV Fleet & Outage Backup Modeling:** Derives 24-hour weekday/weekend load curves from home size, HVAC (including dual-fuel heat pumps), appliances, humidity equipment, and up to 6 configurable EVs (commute distance, efficiency, overhead, charger kW, winter range loss, and start-hour staggering), paired with breakeven-first sizing and optional load-shed **backup runtime (hours)** or **fixed-kWh** battery reserve targets.
+- **25-Year Financial, Opportunity-Cost & Built-In Glossary UX:** Models panel degradation, battery fade & mid-life pack swaps, utility inflation, tax credits, flat rebates, Virtual Power Plant (VPP) credits, **Cash vs. Solar Loan** amortization (including dealer fee gross-up & Month-18 incentive re-amortization), retained-cash compound investment returns (**NPV** & break-even return), and **P10–P90** sensitivity bands—with inline interactive glossary definitions (`TMY`, `Azimuth`, `P10–P90`, `NPV`, `NEM`, `NBC`, `VPP`, and more) throughout the app.
+- **Portable Projects:** Toggleable browser session caching, JSON project export/import, and formatted print-to-PDF assessment reports.
 
 ---
 
@@ -38,11 +38,12 @@ Free The Sun runs entirely in the browser with no backend server and no mandator
 ├── .github/workflows/
 │   └── ci-deploy.yml          # GitHub Actions CI (typecheck, Vitest, build) & Pages CD
 ├── src/
-│   ├── components/            # Step 01–06 UI, map studio, EV & Rate Plan modals, PDF report
+│   ├── components/            # Step 01–06 UI, map studio, EV & Rate Plan modals, glossary & PDF report
 │   ├── config/                # App version & optional creator/repo URLs
 │   ├── data/
 │   │   ├── climate.ts         # Open-Meteo 8,760-hour TMY fetcher & weather synthesis
 │   │   ├── equipment.ts       # Solar panel & battery hardware presets
+│   │   ├── glossary.ts        # Interactive solar, tariff & financial glossary definitions
 │   │   └── utilities/         # 50-state + DC regional catalogs, geo-matcher, tariff builders
 │   ├── engine/
 │   │   ├── geometry.ts        # Roof area, azimuth inference, concave-safe panel packing
