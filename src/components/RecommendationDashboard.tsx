@@ -25,7 +25,8 @@ import {
   OFF_GRID_MAX_BATTERY_UNITS,
   SOLAR_LOAN_PRESETS,
 } from '../engine/recommender'
-import { getEffectiveBatteryPowerLimits } from '../engine/simulation'
+import { getDemandRateForMonth, getEffectiveBatteryPowerLimits } from '../engine/simulation'
+import { GlossaryTerm } from './GlossaryTerm'
 import { InfoTooltip } from './InfoTooltip'
 import { NumericInput } from './NumericInput'
 import type {
@@ -131,11 +132,12 @@ const OptionComparisonCard: React.FC<{
         </div>
         <button
           type="button"
+          disabled={isActiveInSim}
           onClick={onInspect}
-          className={`px-2.5 py-1 rounded text-[11px] font-mono-num border cursor-pointer shrink-0 ${
+          className={`px-2.5 py-1 rounded text-[11px] font-mono-num border shrink-0 ${
             isActiveInSim
-              ? 'bg-[#171917] text-[#F5F3EE] border-[#171917]'
-              : 'bg-white text-[#171917] border-[#C8C3B8] hover:border-[#171917]'
+              ? 'bg-[#171917] text-[#F5F3EE] border-[#171917] cursor-default'
+              : 'bg-white text-[#171917] border-[#C8C3B8] hover:border-[#171917] cursor-pointer'
           }`}
         >
           {isActiveInSim ? 'In Simulation' : 'Simulate This'}
@@ -374,7 +376,8 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
 
     const hasWindowedDemand = Boolean(
       activePlan.demandCharge &&
-        !(activePlan.demandCharge.startHour === 0 && activePlan.demandCharge.endHour === 24),
+        (activePlan.demandCharge.seasonalOverrides?.some((o) => o.windows && o.windows.length > 0) ||
+          !(activePlan.demandCharge.startHour === 0 && activePlan.demandCharge.endHour === 24)),
     )
 
     type BandKind = 'peak' | 'mid-peak' | 'off-peak' | 'flat'
@@ -383,14 +386,17 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
       kind: BandKind
       rate: number
       isDemand: boolean
+      isSuperOffPeak: boolean
     } => {
       const isWindowedDemandHour = hasWindowedDemand && pt.isDemandWindow
+      const isSuperOffPeak = /super/i.test(pt.ratePeriodName)
       if (pt.rateTier === 'on-peak' || isWindowedDemandHour) {
         return {
           key: `peak|${pt.rateTier}|${pt.energyRatePerKwh}|${isWindowedDemandHour}`,
           kind: 'peak',
           rate: pt.energyRatePerKwh,
           isDemand: isWindowedDemandHour,
+          isSuperOffPeak: false,
         }
       }
       if (pt.rateTier === 'mid-peak') {
@@ -399,14 +405,16 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
           kind: 'mid-peak',
           rate: pt.energyRatePerKwh,
           isDemand: false,
+          isSuperOffPeak: false,
         }
       }
       if (pt.rateTier === 'off-peak' || hasWindowedDemand) {
         return {
-          key: `off|${pt.energyRatePerKwh}`,
+          key: `off|${pt.energyRatePerKwh}|${isSuperOffPeak ? 's' : ''}`,
           kind: 'off-peak',
           rate: pt.energyRatePerKwh,
           isDemand: false,
+          isSuperOffPeak,
         }
       }
       return {
@@ -414,6 +422,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
         kind: 'flat',
         rate: pt.energyRatePerKwh,
         isDemand: false,
+        isSuperOffPeak: false,
       }
     }
 
@@ -439,23 +448,25 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
       let label = ''
       if (meta.kind === 'peak') {
         if (meta.isDemand && activePlan.demandCharge) {
-          const dRate = `$${activePlan.demandCharge.ratePerKw.toFixed(2)}/kW`
-          label =
-            hourlySeries[startIdx].rateTier === 'on-peak'
-              ? `On-Peak (${rateStr}) + ${dRate}`
-              : `Peak Demand (${dRate} · ${rateStr})`
+          const dRate = `$${getDemandRateForMonth(activePlan.demandCharge, simMonth).toFixed(2)}/kW`
+          if (hourlySeries[startIdx].rateTier === 'on-peak') {
+            label = spanHours >= 6 ? `On-Peak (${rateStr}) + ${dRate}` : `On-Peak + ${dRate}`
+          } else {
+            label = spanHours >= 6 ? `Peak Demand (${dRate} · ${rateStr})` : `Peak (${dRate})`
+          }
         } else {
-          label = `On-Peak (${rateStr}/kWh)`
+          label = spanHours >= 4 ? `On-Peak (${rateStr}/kWh)` : `On-Peak (${rateStr})`
         }
       } else if (meta.kind === 'mid-peak') {
-        label = `Mid-Peak (${rateStr}/kWh)`
+        label = spanHours >= 4 ? `Mid-Peak (${rateStr}/kWh)` : `Mid-Peak (${rateStr})`
       } else if (meta.kind === 'off-peak') {
+        const offTitle = meta.isSuperOffPeak ? 'Super Off-Peak' : 'Off-Peak'
         if (isAllDay) {
-          label = `Off-Peak All Day (${rateStr}/kWh)`
-        } else if (spanHours >= 4) {
-          label = `Off-Peak (${rateStr}/kWh)`
+          label = `${offTitle} All Day (${rateStr}/kWh)`
+        } else if (spanHours >= 5) {
+          label = `${offTitle} (${rateStr}/kWh)`
         } else if (spanHours >= 3) {
-          label = `Off-Peak (${rateStr})`
+          label = offTitle
         } else {
           // Very narrow trailing 1–2 hr Off-Peak strip: keep shading without colliding text
           label = ''
@@ -463,7 +474,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
       } else {
         label = isAllDay
           ? `Flat Rate (${rateStr}/kWh)`
-          : spanHours >= 3
+          : spanHours >= 4
             ? `Flat (${rateStr}/kWh)`
             : ''
       }
@@ -501,7 +512,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
     pushRun(runStart, hourlySeries.length - 1, current)
 
     return bands
-  }, [activePlan, hourlySeries, isOffGrid])
+  }, [activePlan, hourlySeries, isOffGrid, simMonth])
 
   // Live Estimated Net Cost & 25-Year Financial Roundup for the ACTIVE simulated configuration
   const activeCostBreakdown = useMemo(() => {
@@ -687,20 +698,19 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
             </span>
             {isZeroExport && (
               <span className="px-2 py-0.5 rounded bg-[#FEF7EC] border border-[#B45309]/30 text-[#92400E] text-[10px] font-mono-num font-semibold uppercase tracking-wider">
-                Zero-Export Mode
+                <GlossaryTerm id="zero-export">Zero-Export Mode</GlossaryTerm>
               </span>
             )}
             {isOffGrid && (
               <span className="px-2 py-0.5 rounded bg-[#171917] text-[#F5F3EE] text-[10px] font-mono-num font-semibold uppercase tracking-wider">
-                Off-Grid Standalone
+                <GlossaryTerm id="off-grid" inverse>
+                  Off-Grid Standalone
+                </GlossaryTerm>
               </span>
             )}
             {activeEval.weatherModel === 'hourly-tmy-8760' && (
-              <span
-                title="Simulated continuously across 8,760 hourly Open-Meteo TMY weather intervals with wind-cooled Faiman cell temperature, tilt snow shedding, and weather-coupled daily HVAC load"
-                className="px-2 py-0.5 rounded bg-[#EEF6F0] border border-[#1B5E3A]/25 text-[#1B5E3A] text-[10px] font-mono-num font-semibold uppercase tracking-wider"
-              >
-                8,760-hr TMY
+              <span className="px-2 py-0.5 rounded bg-[#EEF6F0] border border-[#1B5E3A]/25 text-[#1B5E3A] text-[10px] font-mono-num font-semibold uppercase tracking-wider">
+                8,760-hr <GlossaryTerm id="tmy">TMY</GlossaryTerm>
               </span>
             )}
             {(activeEval.annualSnowLossPct ?? 0) >= 0.5 && (
@@ -943,8 +953,16 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
               </span>
             </div>
             <div
-              className="grid gap-1"
-              style={{ gridTemplateColumns: `repeat(${batteryButtonOptions.length}, minmax(0, 1fr))` }}
+              className={
+                batteryButtonOptions.length > 5
+                  ? 'grid grid-cols-4 sm:grid-cols-8 gap-1'
+                  : 'grid gap-1'
+              }
+              style={
+                batteryButtonOptions.length > 5
+                  ? undefined
+                  : { gridTemplateColumns: `repeat(${batteryButtonOptions.length}, minmax(0, 1fr))` }
+              }
             >
               {batteryButtonOptions.map((u) => (
                 <button
@@ -1130,7 +1148,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 font-mono-num">
             <div className="rounded border border-[#E2DDD2] bg-[#FAF9F6] p-3">
-              <div className="text-[10px] font-sans text-[#5A5F5A]">Annual Autonomy</div>
+              <div className="text-[10px] font-sans text-[#5A5F5A]">
+                <GlossaryTerm id="autonomy">Annual Autonomy</GlossaryTerm>
+              </div>
               <div
                 className={`text-lg font-semibold mt-0.5 ${
                   activeEval.autonomyPct >= 95
@@ -1196,7 +1216,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
             </div>
 
             <div className="rounded border border-[#E2DDD2] bg-[#FAF9F6] p-3">
-              <div className="text-[10px] font-sans text-[#5A5F5A]">Curtailed Solar</div>
+              <div className="text-[10px] font-sans text-[#5A5F5A]">
+                <GlossaryTerm id="curtailment">Curtailed Solar</GlossaryTerm>
+              </div>
               <div className="text-lg font-semibold text-[#B45309] mt-0.5">
                 {activeEval.annualCurtailedSolarKwh.toLocaleString()} kWh
               </div>
@@ -1248,18 +1270,25 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
             </h4>
             <p className="text-xs text-[#5A5F5A] mt-0.5">
               25-year projection for your active simulation incorporating{' '}
-              <strong className="text-[#171917]">{utilityEscalationPct.toFixed(1)}%/yr</strong> utility rate escalation, {panelSpec.annualDegradationPct}%/yr solar degradation
-              {activeEval.batteryUnits > 0
-                ? `, ${batterySpec.annualDegradationPct}%/yr battery fade${
-                    batterySpec.expectedLifespanYears < 25
-                      ? `, Year-${batterySpec.expectedLifespanYears} battery pack replacement`
-                      : ''
-                  }${
-                    annualBatteryVppCreditUsd > 0
-                      ? `, and $${(activeEval.batteryUnits * annualBatteryVppCreditUsd).toLocaleString()}/yr VPP grid credit`
-                      : ''
-                  }`
-                : ''}
+              <strong className="text-[#171917]">{utilityEscalationPct.toFixed(1)}%/yr</strong>{' '}
+              utility rate escalation, {panelSpec.annualDegradationPct}%/yr{' '}
+              <GlossaryTerm id="degradation">solar degradation</GlossaryTerm>
+              {activeEval.batteryUnits > 0 ? (
+                <>
+                  , {batterySpec.annualDegradationPct}%/yr{' '}
+                  <GlossaryTerm id="degradation">battery fade</GlossaryTerm>
+                  {batterySpec.expectedLifespanYears < 25
+                    ? `, Year-${batterySpec.expectedLifespanYears} battery pack replacement`
+                    : ''}
+                  {annualBatteryVppCreditUsd > 0 ? (
+                    <>
+                      , and $
+                      {(activeEval.batteryUnits * annualBatteryVppCreditUsd).toLocaleString()}/yr{' '}
+                      <GlossaryTerm id="vpp">VPP</GlossaryTerm> grid credit
+                    </>
+                  ) : null}
+                </>
+              ) : null}
               .
             </p>
           </div>
@@ -1345,10 +1374,17 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                 {showLoanEditor ? 'Hide loan terms' : 'Edit loan terms'}
               </button>
               <span className="text-[11px] font-mono-num text-[#5A5F5A]">
-                ({financingOptions.loanAprPct}% APR · {financingOptions.loanTermYears} yr
-                {financingOptions.dealerFeePct > 0
-                  ? ` · ${financingOptions.dealerFeePct}% dealer fee`
-                  : ' · 0% fee'}
+                ({financingOptions.loanAprPct}% <GlossaryTerm id="apr">APR</GlossaryTerm> ·{' '}
+                {financingOptions.loanTermYears} yr
+                {financingOptions.dealerFeePct > 0 ? (
+                  <>
+                    {' '}
+                    · {financingOptions.dealerFeePct}%{' '}
+                    <GlossaryTerm id="dealer-fee">dealer fee</GlossaryTerm>
+                  </>
+                ) : (
+                  ' · 0% fee'
+                )}
                 )
               </span>
             </div>
@@ -1419,8 +1455,11 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#5A5F5A]">Loan APR (%)</label>
+                  <label htmlFor="loan-apr-input" className="text-[11px] font-semibold text-[#5A5F5A]">
+                    Loan <GlossaryTerm id="apr">APR</GlossaryTerm> (%)
+                  </label>
                   <NumericInput
+                    id="loan-apr-input"
                     value={financingOptions.loanAprPct}
                     min={0}
                     max={25}
@@ -1433,8 +1472,11 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#5A5F5A]">Term (years)</label>
+                  <label htmlFor="loan-term-input" className="text-[11px] font-semibold text-[#5A5F5A]">
+                    Term (years)
+                  </label>
                   <NumericInput
+                    id="loan-term-input"
                     value={financingOptions.loanTermYears}
                     min={5}
                     max={30}
@@ -1447,11 +1489,14 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#5A5F5A]">Down payment ($)</label>
+                  <label htmlFor="loan-down-input" className="text-[11px] font-semibold text-[#5A5F5A]">
+                    Down payment ($)
+                  </label>
                   <NumericInput
+                    id="loan-down-input"
                     value={financingOptions.downPaymentUsd}
                     min={0}
-                    max={activeCostBreakdown.grossUsd || 250000}
+                    max={Math.max(activeCostBreakdown.grossUsd || 0, 1000000)}
                     allowDecimal={false}
                     roundDecimals={0}
                     fallback={0}
@@ -1463,7 +1508,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center gap-1">
-                    <label className="text-[11px] font-semibold text-[#5A5F5A]">Dealer fee (%)</label>
+                    <label htmlFor="loan-dealer-fee-input" className="text-[11px] font-semibold text-[#5A5F5A]">
+                      <GlossaryTerm id="dealer-fee">Dealer fee</GlossaryTerm> (%)
+                    </label>
                     <InfoTooltip
                       align="right"
                       label="How solar loan dealer fees work"
@@ -1471,6 +1518,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                     />
                   </div>
                   <NumericInput
+                    id="loan-dealer-fee-input"
                     value={financingOptions.dealerFeePct}
                     min={0}
                     max={35}
@@ -1493,7 +1541,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                 />
                 <span>
                   Apply upfront tax credit &amp; rebates ($
-                  {activeCostBreakdown.totalIncentivesUsd.toLocaleString()}) toward loan principal at Month 18 (standard solar loan re-amortization)
+                  {activeCostBreakdown.totalIncentivesUsd.toLocaleString()}) toward loan principal at
+                  Month 18 (standard solar loan{' '}
+                  <GlossaryTerm id="re-amortization">re-amortization</GlossaryTerm>)
                 </span>
               </label>
             </div>
@@ -1533,7 +1583,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                   {activeBreakeven !== null ? `${activeBreakeven} yrs` : 'Never'}
                 </div>
                 <div className="text-[10px] text-[#5A5F5A] mt-0.5">
-                  P90–P10:{' '}
+                  <GlossaryTerm id="p10-p90">P90–P10</GlossaryTerm>:{' '}
                   {financialAnalysis.sensitivity.p90.breakevenYears !== null
                     ? `${financialAnalysis.sensitivity.p90.breakevenYears}y`
                     : 'Never'}{' '}
@@ -1572,7 +1622,8 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                   {activeNet25 >= 0 ? '+' : '-'}${Math.abs(activeNet25).toLocaleString()}
                 </div>
                 <div className="text-[10px] text-[#5A5F5A] mt-0.5">
-                  P10–P90: {financialAnalysis.sensitivity.p10.net25YrUsd >= 0 ? '+' : '-'}$
+                  <GlossaryTerm id="p10-p90">P10–P90</GlossaryTerm>:{' '}
+                  {financialAnalysis.sensitivity.p10.net25YrUsd >= 0 ? '+' : '-'}$
                   {Math.round(Math.abs(financialAnalysis.sensitivity.p10.net25YrUsd) / 1000)}k to{' '}
                   {financialAnalysis.sensitivity.p90.net25YrUsd >= 0 ? '+' : '-'}$
                   {Math.round(Math.abs(financialAnalysis.sensitivity.p90.net25YrUsd) / 1000)}k
@@ -1581,7 +1632,10 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
 
               <div className="rounded border border-[#E2DDD2] bg-[#FAF9F6] p-3">
                 <div className="flex items-center gap-1 text-[10px] font-sans text-[#5A5F5A]">
-                  <span>NPV (@ {financingOptions.investmentReturnPct.toFixed(1)}% Return)</span>
+                  <span>
+                    <GlossaryTerm id="npv">NPV</GlossaryTerm> (@{' '}
+                    {financingOptions.investmentReturnPct.toFixed(1)}% Return)
+                  </span>
                   <InfoTooltip
                     align="center"
                     label="What Net Present Value (NPV) means"
@@ -1596,14 +1650,27 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                   {activeNpv >= 0 ? '+' : '-'}${Math.abs(activeNpv).toLocaleString()}
                 </div>
                 <div className="text-[10px] text-[#5A5F5A] mt-0.5">
-                  {activeIsLoan
-                    ? `25-yr ROI: ${activeRoi !== null ? `${activeRoi}%` : 'N/A'}`
-                    : `IRR: ${activeCashflow.irrPct !== null ? `${activeCashflow.irrPct.toFixed(1)}%` : 'N/A'} · ROI ${activeRoi ?? 'N/A'}%`}
+                  {activeIsLoan ? (
+                    <>
+                      25-yr <GlossaryTerm id="roi">ROI</GlossaryTerm>:{' '}
+                      {activeRoi !== null ? `${activeRoi}%` : 'N/A'}
+                    </>
+                  ) : (
+                    <>
+                      <GlossaryTerm id="irr">IRR</GlossaryTerm>:{' '}
+                      {activeCashflow.irrPct !== null
+                        ? `${activeCashflow.irrPct.toFixed(1)}%`
+                        : 'N/A'}{' '}
+                      · <GlossaryTerm id="roi">ROI</GlossaryTerm> {activeRoi ?? 'N/A'}%
+                    </>
+                  )}
                 </div>
               </div>
 
               <div className="rounded border border-[#E2DDD2] bg-[#FAF9F6] p-3">
-                <div className="text-[10px] font-sans text-[#5A5F5A]">Effective Solar Cost</div>
+                <div className="text-[10px] font-sans text-[#5A5F5A]">
+                  <GlossaryTerm id="lcoe">Effective Solar Cost</GlossaryTerm>
+                </div>
                 <div className="text-lg font-semibold text-[#171917] mt-0.5">
                   {activeLcoe !== null ? `${(activeLcoe * 100).toFixed(1)}¢` : 'N/A'}
                 </div>
@@ -1887,7 +1954,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
         ) : (
           <div className="rounded border border-[#E2DDD2] bg-[#FAF9F6] px-4 py-3 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs font-mono-num">
             <div>
-              <div className="text-[10px] font-sans text-[#5A5F5A]">Export / Net Metering Rule</div>
+              <div className="text-[10px] font-sans text-[#5A5F5A]">
+                Export / <GlossaryTerm id="nem">Net Metering</GlossaryTerm> Rule
+              </div>
               <div className="font-sans font-semibold text-[#171917] mt-0.5">
                 {netMeteringStats.modeLabel}
               </div>
@@ -1908,7 +1977,8 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
             </div>
             <div>
               <div className="text-[10px] font-sans text-[#5A5F5A]">
-                {netMeteringStats.trueUpMonthName} True-Up (@ $
+                {netMeteringStats.trueUpMonthName}{' '}
+                <GlossaryTerm id="true-up">True-Up</GlossaryTerm> (@ $
                 {activePlan.netMetering.avoidedCostRatePerKwh.toFixed(3)}/kWh)
               </div>
               <div className="font-semibold text-[#1B5E3A] mt-0.5">
@@ -1925,7 +1995,8 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5A5F5A]">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-medium text-[#171917]">
-                Cumulative Net Cashflow (Year 0 – Year 25) · {activeIsLoan ? 'Solar Loan' : 'Cash'} P10–P90 Band
+                Cumulative Net Cashflow (Year 0 – Year 25) · {activeIsLoan ? 'Solar Loan' : 'Cash'}{' '}
+                <GlossaryTerm id="p10-p90">P10–P90 Band</GlossaryTerm>
               </span>
               <span className="inline-flex items-center gap-1.5 font-mono-num text-[10px]">
                 <span
@@ -2133,7 +2204,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                 className="rounded border border-[#E6E2D8] bg-[#FAF9F6] px-3 py-2 flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className={`font-sans font-semibold ${row.accent}`}>{row.label}</div>
+                  <div className={`font-sans font-semibold ${row.accent}`}>
+                    <GlossaryTerm id="p10-p90">{row.label}</GlossaryTerm>
+                  </div>
                   <div className="font-sans text-[10px] text-[#5A5F5A] truncate">{row.desc}</div>
                 </div>
                 <div className="text-right shrink-0">
@@ -2257,10 +2330,16 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                 <th className="py-2 pr-3 font-medium">Configuration &amp; Rate Plan</th>
                 <th className="py-2 px-3 font-medium text-right">Fixed Base</th>
                 <th className="py-2 px-3 font-medium text-right">Energy</th>
-                <th className="py-2 px-3 font-medium text-right">Peak Demand</th>
-                <th className="py-2 px-3 font-medium text-right">Surplus Credit</th>
+                <th className="py-2 px-3 font-medium text-right">
+                  <GlossaryTerm id="demand-charge">Peak Demand</GlossaryTerm>
+                </th>
+                <th className="py-2 px-3 font-medium text-right">
+                  <GlossaryTerm id="true-up">Surplus Credit</GlossaryTerm>
+                </th>
                 {annualBatteryVppCreditUsd > 0 && (
-                  <th className="py-2 px-3 font-medium text-right">VPP Credit</th>
+                  <th className="py-2 px-3 font-medium text-right">
+                    <GlossaryTerm id="vpp">VPP Credit</GlossaryTerm>
+                  </th>
                 )}
                 <th className="py-2 pl-3 font-medium text-right">Annual Total</th>
               </tr>
@@ -2748,7 +2827,8 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
           <div className="pt-3 border-t border-[#E6E2D8] space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[#5A5F5A] uppercase tracking-wider text-[11px]">
-                Battery Activity — Charge (+) / Discharge (−) &amp; State of Charge (%)
+                Battery Activity — Charge (+) / Discharge (−) &amp;{' '}
+                <GlossaryTerm id="soc">State of Charge (%)</GlossaryTerm>
               </span>
               <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-num text-[#5A5F5A]">
                 <span className="inline-flex items-center gap-1.5">
@@ -2761,7 +2841,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-3.5 border-t-2 border-dashed border-[#1B5E3A]" />
-                  SoC (%)
+                  <GlossaryTerm id="soc">SoC (%)</GlossaryTerm>
                 </span>
               </div>
             </div>

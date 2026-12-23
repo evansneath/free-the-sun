@@ -1,7 +1,14 @@
 import { ArrowDownUp, Ban, ChevronDown, Edit3, Plug, Search, Unplug } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { formatDemandWindowLabel, US_STATE_NAMES } from '../data/utilities/planBuilders'
+import {
+  formatDemandRateSummary,
+  formatDemandWindowLabel,
+  formatMonthsShort,
+  formatTimeWindowsShort,
+  US_STATE_NAMES,
+} from '../data/utilities/planBuilders'
 import type { GridConnectionMode, UtilityProvider } from '../types/models'
+import { GlossaryTerm } from './GlossaryTerm'
 
 interface UtilitySectionProps {
   providers: UtilityProvider[]
@@ -203,7 +210,12 @@ export const UtilitySection: React.FC<UtilitySectionProps> = React.memo(({
             Grid interconnection mode
           </div>
           <p className="text-xs text-[#5A5F5A] mt-0.5">
-            Choose whether your system exports surplus solar for utility credits, operates with Zero-Export curtailment, or runs completely Off-Grid.
+            Choose whether your system exports surplus solar under{' '}
+            <GlossaryTerm id="nem">net metering</GlossaryTerm> or{' '}
+            <GlossaryTerm id="net-billing">Net Billing (NEM 3.0)</GlossaryTerm>, operates with{' '}
+            <GlossaryTerm id="zero-export">Zero-Export</GlossaryTerm>{' '}
+            <GlossaryTerm id="curtailment">curtailment</GlossaryTerm>, or runs completely{' '}
+            <GlossaryTerm id="off-grid">Off-Grid</GlossaryTerm>.
           </p>
         </div>
 
@@ -251,25 +263,41 @@ export const UtilitySection: React.FC<UtilitySectionProps> = React.memo(({
 
         {gridMode === 'net-billing' && (
           <div className="rounded border border-[#1D5B79]/30 bg-[#F0F7FA] px-3.5 py-2.5 text-xs text-[#154259] leading-relaxed">
-            <strong>Net Billing (Instant Avoided-Cost / NEM 3.0) active:</strong> Imports are billed at full retail rates (including TOU &amp; block tiers), while every exported kWh earns an instant avoided-cost credit rather than 1:1 retail rollover—making daytime self-consumption and battery storage dramatically more valuable.
+            <strong>
+              <GlossaryTerm id="net-billing">Net Billing (Instant Avoided-Cost / NEM 3.0)</GlossaryTerm>{' '}
+              active:
+            </strong>{' '}
+            Imports are billed at full retail rates (including <GlossaryTerm id="tou">TOU</GlossaryTerm> &amp; block tiers), while every exported kWh earns an instant avoided-cost credit rather than{' '}
+            <GlossaryTerm id="nem">1:1 retail rollover</GlossaryTerm>—making daytime self-consumption and battery storage dramatically more valuable.
           </div>
         )}
 
         {nativeNetBillingActive && (
           <div className="rounded border border-[#1D5B79]/30 bg-[#F0F7FA] px-3.5 py-2.5 text-xs text-[#154259] leading-relaxed">
-            <strong>Tariff-native Net Billing:</strong>{' '}
+            <strong>
+              Tariff-native <GlossaryTerm id="net-billing">Net Billing</GlossaryTerm>:
+            </strong>{' '}
             <strong>{activeProvider.shortName} ({activeCurrentPlan.code})</strong> natively credits solar exports at avoided-cost / net-billing rates (~$
             {activeCurrentPlan.netMetering.avoidedCostRatePerKwh.toFixed(3)}/kWh
-            {activeCurrentPlan.netMetering.nonBypassableChargePerKwh
-              ? ` + $${activeCurrentPlan.netMetering.nonBypassableChargePerKwh.toFixed(3)}/kWh NBC`
-              : ''}
-            ) rather than 1:1 retail rollover—modeled automatically in your sizing and savings.
+            {activeCurrentPlan.netMetering.nonBypassableChargePerKwh ? (
+              <>
+                {' '}
+                + ${activeCurrentPlan.netMetering.nonBypassableChargePerKwh.toFixed(3)}/kWh{' '}
+                <GlossaryTerm id="nbc">NBC</GlossaryTerm>
+              </>
+            ) : null}
+            ) rather than <GlossaryTerm id="nem">1:1 retail rollover</GlossaryTerm>—modeled automatically in your sizing and savings.
           </div>
         )}
 
         {gridMode === 'zero-export' && (
           <div className="rounded border border-[#B45309]/30 bg-[#FEF7EC] px-3.5 py-2.5 text-xs text-[#78350F] leading-relaxed">
-            <strong>Zero-Export active:</strong> Utility tariffs below still control your grid import rates, Time-of-Use windows, and peak demand charges, while inverter export is locked to <strong>0 kWh</strong> (no summer-to-winter net metering rollover).
+            <strong>
+              <GlossaryTerm id="zero-export">Zero-Export</GlossaryTerm> active:
+            </strong>{' '}
+            Utility tariffs below still control your grid import rates,{' '}
+            <GlossaryTerm id="tou">Time-of-Use</GlossaryTerm> windows, and{' '}
+            <GlossaryTerm id="demand-charge">peak demand charges</GlossaryTerm>, while inverter export is locked to <strong>0 kWh</strong> (no summer-to-winter net metering rollover).
           </div>
         )}
       </div>
@@ -569,37 +597,64 @@ export const UtilitySection: React.FC<UtilitySectionProps> = React.memo(({
                       ${plan.monthlyBaseChargeUsd.toFixed(2)}/mo
                     </span>
                   </div>
-                  {plan.periods.map((p) => (
-                    <div key={p.id} className="space-y-0.5">
-                      <div className="flex justify-between gap-2">
-                        <span className="text-[#5A5F5A]">{p.name}</span>
-                        <span className="text-[#171917] font-medium">
-                          {p.usageTiers && p.usageTiers.length > 0
-                            ? `${p.usageTiers
-                                .map(
-                                  (t) =>
-                                    `${t.upToKwh ? `≤${t.upToKwh}` : 'above'}: $${t.ratePerKwh.toFixed(3)}`,
-                                )
-                                .join(' · ')}/kWh`
-                            : `$${p.energyRatePerKwh.toFixed(4)}/kWh`}
-                          {(gridMode === 'net-billing' ||
-                            plan.netMetering.mode === 'avoided-cost-instant') &&
-                            p.exportRatePerKwh !== undefined && (
-                              <span className="text-[#1D5B79] ml-1.5">
-                                (exp ${p.exportRatePerKwh.toFixed(3)})
+                  {plan.periods.map((p) => {
+                    const monthsLabel =
+                      p.months && p.months.length > 0 && p.months.length < 12
+                        ? formatMonthsShort(p.months)
+                        : null
+                    const showMonthsBadge =
+                      Boolean(monthsLabel) && !p.name.includes(monthsLabel!)
+                    const hasWindows = Boolean(p.windows && p.windows.length > 0)
+                    const windowsLabel = hasWindows ? formatTimeWindowsShort(p.windows) : null
+                    const scheduleMeta = [
+                      showMonthsBadge ? monthsLabel : null,
+                      windowsLabel,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+
+                    return (
+                      <div key={p.id} className="space-y-0.5">
+                        <div className="flex justify-between items-baseline gap-2">
+                          <span className="text-[#5A5F5A] min-w-0">
+                            <span>{p.name}</span>
+                            {scheduleMeta && (
+                              <span className="text-[10px] text-[#7A7F79] ml-1.5 font-normal">
+                                ({scheduleMeta})
                               </span>
                             )}
-                        </span>
+                          </span>
+                          <span className="text-[#171917] font-medium shrink-0 text-right">
+                            {p.usageTiers && p.usageTiers.length > 0
+                              ? `${p.usageTiers
+                                  .map(
+                                    (t) =>
+                                      `${t.upToKwh ? `≤${t.upToKwh}` : 'above'}: $${t.ratePerKwh.toFixed(3)}`,
+                                  )
+                                  .join(' · ')}/kWh`
+                              : `$${p.energyRatePerKwh.toFixed(4)}/kWh`}
+                            {(gridMode === 'net-billing' ||
+                              plan.netMetering.mode === 'avoided-cost-instant') &&
+                              p.exportRatePerKwh !== undefined && (
+                                <span className="text-[#1D5B79] ml-1.5">
+                                  (exp ${p.exportRatePerKwh.toFixed(3)})
+                                </span>
+                              )}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                   {plan.demandCharge && (
-                    <div className="flex justify-between text-[#9F2323]">
-                      <span>
-                        {plan.demandCharge.label} ({formatDemandWindowLabel(plan.demandCharge)})
+                    <div className="flex justify-between items-baseline gap-2 text-[#9F2323]">
+                      <span className="min-w-0">
+                        {plan.demandCharge.label}{' '}
+                        <span className="text-[10px] opacity-85 font-normal">
+                          ({formatDemandWindowLabel(plan.demandCharge)})
+                        </span>
                       </span>
-                      <span className="font-semibold">
-                        ${plan.demandCharge.ratePerKw.toFixed(2)}/kW
+                      <span className="font-semibold shrink-0 text-right">
+                        {formatDemandRateSummary(plan.demandCharge)}
                       </span>
                     </div>
                   )}
@@ -610,22 +665,37 @@ export const UtilitySection: React.FC<UtilitySectionProps> = React.memo(({
                     </div>
                   )}
                   <div className="flex justify-between text-[#5A5F5A] pt-1">
-                    <span>Export / Net metering</span>
                     <span>
-                      {gridMode === 'zero-export'
-                        ? 'Disabled (Zero-Export)'
-                        : gridMode === 'net-billing' ||
-                            plan.netMetering.mode === 'avoided-cost-instant'
-                          ? `Net Billing (~$${plan.netMetering.avoidedCostRatePerKwh.toFixed(3)}/kWh${
-                              plan.netMetering.nonBypassableChargePerKwh
-                                ? ` + $${plan.netMetering.nonBypassableChargePerKwh.toFixed(3)} NBC`
-                                : ''
-                            })`
-                          : plan.netMetering.mode === 'separate-tou-banks'
-                            ? 'Separate TOU kWh banks'
-                            : plan.netMetering.mode === 'dollar-bank'
-                              ? 'TOU dollar credit bank'
-                              : '1:1 kWh rollover'}
+                      Export / <GlossaryTerm id="nem">Net metering</GlossaryTerm>
+                    </span>
+                    <span>
+                      {gridMode === 'zero-export' ? (
+                        <GlossaryTerm id="zero-export">Disabled (Zero-Export)</GlossaryTerm>
+                      ) : gridMode === 'net-billing' ||
+                        plan.netMetering.mode === 'avoided-cost-instant' ? (
+                        <>
+                          <GlossaryTerm id="net-billing">Net Billing</GlossaryTerm> (~$
+                          {plan.netMetering.avoidedCostRatePerKwh.toFixed(3)}/kWh
+                          {plan.netMetering.nonBypassableChargePerKwh ? (
+                            <>
+                              {' '}
+                              + ${plan.netMetering.nonBypassableChargePerKwh.toFixed(3)}{' '}
+                              <GlossaryTerm id="nbc">NBC</GlossaryTerm>
+                            </>
+                          ) : null}
+                          )
+                        </>
+                      ) : plan.netMetering.mode === 'separate-tou-banks' ? (
+                        <>
+                          Separate <GlossaryTerm id="tou">TOU</GlossaryTerm> kWh banks
+                        </>
+                      ) : plan.netMetering.mode === 'dollar-bank' ? (
+                        <>
+                          <GlossaryTerm id="tou">TOU</GlossaryTerm> dollar credit bank
+                        </>
+                      ) : (
+                        '1:1 kWh rollover'
+                      )}
                     </span>
                   </div>
                 </div>

@@ -21,7 +21,15 @@ import {
   isLikelyStreetAddress,
   parseAddressQuery,
 } from '../../utils/geocoding'
-import { parseSessionJson, serializeSession } from '../../utils/sessionStorage'
+import {
+  CACHE_PREF_STORAGE_KEY,
+  loadCachePreference,
+  parseSessionJson,
+  saveCachePreference,
+  saveSessionToLocalStorage,
+  serializeSession,
+  SESSION_STORAGE_KEY,
+} from '../../utils/sessionStorage'
 import {
   buildHourlyEvChargingKw,
   buildHourlyLoadProfile,
@@ -33,6 +41,7 @@ import {
   getEvColdWeatherMultiplier,
   getMonthlyHourlyLoadKw,
   inferEvScheduleFromStartHour,
+  resolveBatteryBackupReserve,
 } from '../loadProfile'
 
 describe('Adversarial Load Profile, EV Physics, Storage & Geocoding Tests', () => {
@@ -276,5 +285,121 @@ describe('Adversarial Load Profile, EV Physics, Storage & Geocoding Tests', () =
     const uk = parseAddressQuery('10 Downing St, London, United Kingdom')
     expect(uk.isUsQuery).toBe(false)
     expect(uk.stateCode).toBeUndefined()
+  })
+
+  it('preserves large backup buffer values beyond slider limits (e.g. 111 hrs / 111 kWh) and honors session cache toggle', () => {
+    const usage = new Array(12).fill(900)
+    const hours111Profile: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      wantsBatteryBackup: true,
+      batteryBackupMode: 'hours',
+      batteryBackupHours: 111,
+    }
+    const resolved111Hrs = resolveBatteryBackupReserve({
+      householdProfile: hours111Profile,
+      monthlyUsageKwh: usage,
+      totalBatteryCapacityKwh: 13.5,
+    })
+    expect(resolved111Hrs.targetReserveKwh).toBeCloseTo(111 * resolved111Hrs.essentialLoadKw, 0)
+    expect(resolved111Hrs.exceedsBatteryCapacity).toBe(true)
+    expect(resolved111Hrs.effectiveReservePct).toBeCloseTo(80, 0)
+
+    const kwh111Profile: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      wantsBatteryBackup: true,
+      batteryBackupMode: 'kwh',
+      batteryBackupKwh: 111,
+    }
+    const resolved111Kwh = resolveBatteryBackupReserve({
+      householdProfile: kwh111Profile,
+      monthlyUsageKwh: usage,
+      totalBatteryCapacityKwh: 13.5,
+    })
+    expect(resolved111Kwh.targetReserveKwh).toBe(111)
+    expect(resolved111Kwh.exceedsBatteryCapacity).toBe(true)
+
+    // Session JSON preserves values above slider max (111 hrs / 111 kWh) while still capping overflow values
+    const sessionJson = serializeSession({
+      location: { lat: 39.74, lng: -104.99 },
+      addressLabel: 'Test',
+      elevationM: 1600,
+      planes: [],
+      activeProviderId: 'xcel-co',
+      userManuallyPickedProvider: false,
+      currentRatePlanId: 'xcel-retou',
+      householdProfile: hours111Profile,
+      monthlyUsageKwh: usage,
+      usageCustomized: false,
+      panelSpec: SOLAR_PANEL_PRESETS[0],
+      batterySpec: BATTERY_CATALOG[0],
+      taxCreditPct: 0,
+      solarFlatRebateUsd: 0,
+      batteryFlatRebateUsd: 0,
+      utilityEscalationPct: 2.5,
+      overridePanelCount: null,
+      overrideBatteryUnits: null,
+      overrideRatePlanId: null,
+    })
+    const parsed111 = parseSessionJson(sessionJson)
+    expect(parsed111?.householdProfile.batteryBackupHours).toBe(111)
+
+    const overflowObj = JSON.parse(sessionJson)
+    overflowObj.householdProfile.batteryBackupHours = 999999
+    overflowObj.householdProfile.batteryBackupKwh = 999999
+    const parsedOverflow = parseSessionJson(JSON.stringify(overflowObj))
+    expect(parsedOverflow?.householdProfile.batteryBackupHours).toBe(1000)
+    expect(parsedOverflow?.householdProfile.batteryBackupKwh).toBe(5000)
+
+    // Mock window.localStorage to verify cache preference toggle clears stored session when disabled
+    const store = new Map<string, string>()
+    const origWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => store.set(k, v),
+          removeItem: (k: string) => store.delete(k),
+        },
+      },
+    })
+    try {
+      expect(loadCachePreference()).toBe(true)
+      saveSessionToLocalStorage({
+        location: { lat: 39.74, lng: -104.99 },
+        addressLabel: 'Test',
+        elevationM: 1600,
+        planes: [],
+        activeProviderId: 'xcel-co',
+        userManuallyPickedProvider: false,
+        currentRatePlanId: 'xcel-retou',
+        householdProfile: DEFAULT_HOUSEHOLD_PROFILE,
+        monthlyUsageKwh: usage,
+        usageCustomized: false,
+        panelSpec: SOLAR_PANEL_PRESETS[0],
+        batterySpec: BATTERY_CATALOG[0],
+        taxCreditPct: 0,
+        solarFlatRebateUsd: 0,
+        batteryFlatRebateUsd: 0,
+        utilityEscalationPct: 2.5,
+        overridePanelCount: null,
+        overrideBatteryUnits: null,
+        overrideRatePlanId: null,
+      })
+      expect(store.has(SESSION_STORAGE_KEY)).toBe(true)
+
+      saveCachePreference(false)
+      expect(store.get(CACHE_PREF_STORAGE_KEY)).toBe('false')
+      expect(loadCachePreference()).toBe(false)
+      expect(store.has(SESSION_STORAGE_KEY)).toBe(false)
+
+      saveCachePreference(true)
+      expect(loadCachePreference()).toBe(true)
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: origWindow,
+      })
+    }
   })
 })

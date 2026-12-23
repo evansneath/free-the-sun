@@ -15,6 +15,31 @@ import type {
 } from '../types/models'
 
 export const SESSION_STORAGE_KEY = 'free-the-sun:session:v1'
+export const CACHE_PREF_STORAGE_KEY = 'free-the-sun:cache-enabled:v1'
+
+export function loadCachePreference(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return true
+    const raw = window.localStorage.getItem(CACHE_PREF_STORAGE_KEY)
+    if (raw === 'false') return false
+    return true
+  } catch {
+    return true
+  }
+}
+
+export function saveCachePreference(enabled: boolean): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false
+    window.localStorage.setItem(CACHE_PREF_STORAGE_KEY, enabled ? 'true' : 'false')
+    if (!enabled) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
 
 export interface PersistedSessionV1 {
   schemaVersion: 1
@@ -77,22 +102,22 @@ function sanitizeBatterySpec(raw: Record<string, unknown>): BatterySpec {
     name: typeof raw.name === 'string' && raw.name ? raw.name : def.name,
     manufacturer:
       typeof raw.manufacturer === 'string' && raw.manufacturer ? raw.manufacturer : def.manufacturer,
-    usableCapacityKwh: clampNum(raw.usableCapacityKwh, 1, 200, def.usableCapacityKwh),
-    maxDischargeKw: clampNum(raw.maxDischargeKw, 0.5, 100, def.maxDischargeKw),
+    usableCapacityKwh: clampNum(raw.usableCapacityKwh, 1, 500, def.usableCapacityKwh),
+    maxDischargeKw: clampNum(raw.maxDischargeKw, 0.5, 200, def.maxDischargeKw),
     maxChargeKw,
     maxChargeWithExpansionKw: Math.max(
       maxChargeKw,
-      clampNum(raw.maxChargeWithExpansionKw, 0.5, 150, def.maxChargeWithExpansionKw),
+      clampNum(raw.maxChargeWithExpansionKw, 0.5, 250, def.maxChargeWithExpansionKw),
     ),
     roundTripEfficiency: clampNum(raw.roundTripEfficiency, 0.5, 1, def.roundTripEfficiency),
     inverterEfficiency: clampNum(raw.inverterEfficiency, 0.5, 1, def.inverterEfficiency),
-    maxSolarDcKw: clampNum(raw.maxSolarDcKw, 1, 200, def.maxSolarDcKw),
+    maxSolarDcKw: clampNum(raw.maxSolarDcKw, 1, 500, def.maxSolarDcKw),
     mpptChannels: Math.round(clampNum(raw.mpptChannels, 1, 16, def.mpptChannels)),
     warrantyYears: Math.round(clampNum(raw.warrantyYears, 1, 30, def.warrantyYears)),
     notes: typeof raw.notes === 'string' ? raw.notes : def.notes,
-    baseUnitCostUsd: Math.round(clampNum(raw.baseUnitCostUsd, 500, 150000, def.baseUnitCostUsd)),
+    baseUnitCostUsd: Math.round(clampNum(raw.baseUnitCostUsd, 500, 500000, def.baseUnitCostUsd)),
     expansionUnitCostUsd: Math.round(
-      clampNum(raw.expansionUnitCostUsd, 500, 150000, def.expansionUnitCostUsd),
+      clampNum(raw.expansionUnitCostUsd, 500, 500000, def.expansionUnitCostUsd),
     ),
     maxUnits: Math.round(clampNum(raw.maxUnits, 1, 12, def.maxUnits)),
     expansionArchitecture:
@@ -123,9 +148,9 @@ function sanitizeEvVehicles(raw: unknown): EvVehicleProfile[] | undefined {
       id: typeof item.id === 'string' && item.id.trim() ? item.id : `ev-${i + 1}`,
       name: typeof item.name === 'string' && item.name.trim() ? item.name : `EV ${i + 1}`,
       vehicleClass,
-      commuteMilesPerDay: Math.round(clampNum(item.commuteMilesPerDay, 0, 300, 30)),
+      commuteMilesPerDay: Math.round(clampNum(item.commuteMilesPerDay, 0, 1000, 30)),
       commuteDaysPerWeek: Math.round(clampNum(item.commuteDaysPerWeek, 0, 7, 5)),
-      extraMilesPerWeek: Math.round(clampNum(item.extraMilesPerWeek, 0, 600, 60)),
+      extraMilesPerWeek: Math.round(clampNum(item.extraMilesPerWeek, 0, 5000, 60)),
       efficiencyMiPerKwh: Math.round(clampNum(item.efficiencyMiPerKwh, 1.2, 6.0, 3.3) * 10) / 10,
       homeChargingSharePct: Math.round(clampNum(item.homeChargingSharePct, 10, 100, 90)),
       chargingOverheadPct: Math.round(clampNum(item.chargingOverheadPct, 0, 40, 12)),
@@ -143,7 +168,7 @@ function sanitizeFinancingOptions(raw: unknown): FinancingOptions | undefined {
     mode: raw.mode === 'loan' ? 'loan' : 'cash',
     loanAprPct: Math.round(clampNum(raw.loanAprPct, 0, 25, DEFAULT_FINANCING_OPTIONS.loanAprPct) * 100) / 100,
     loanTermYears: Math.round(clampNum(raw.loanTermYears, 5, 30, DEFAULT_FINANCING_OPTIONS.loanTermYears)),
-    downPaymentUsd: Math.round(clampNum(raw.downPaymentUsd, 0, 250000, DEFAULT_FINANCING_OPTIONS.downPaymentUsd)),
+    downPaymentUsd: Math.round(clampNum(raw.downPaymentUsd, 0, 1000000, DEFAULT_FINANCING_OPTIONS.downPaymentUsd)),
     dealerFeePct: Math.round(clampNum(raw.dealerFeePct, 0, 35, DEFAULT_FINANCING_OPTIONS.dealerFeePct) * 10) / 10,
     applyIncentivesToLoan:
       typeof raw.applyIncentivesToLoan === 'boolean'
@@ -275,6 +300,8 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
       householdProfile: (() => {
         const rawHp = parsed.householdProfile
         const evVehicles = sanitizeEvVehicles(rawHp.evVehicles)
+        const hasExplicitBackupMode =
+          rawHp.batteryBackupMode === 'hours' || rawHp.batteryBackupMode === 'kwh'
         const merged: HouseholdProfile = {
           ...DEFAULT_HOUSEHOLD_PROFILE,
           ...(rawHp as Partial<HouseholdProfile>),
@@ -283,6 +310,20 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
               ? rawHp.wholeHouseHumidifier
               : 'none',
           hasWholeHouseDehumidifier: Boolean(rawHp.hasWholeHouseDehumidifier),
+          batteryBackupMode: hasExplicitBackupMode
+            ? (rawHp.batteryBackupMode as 'hours' | 'kwh')
+            : rawHp.wantsBatteryBackup === true && isFiniteNum(rawHp.batteryReservePct)
+              ? undefined
+              : DEFAULT_HOUSEHOLD_PROFILE.batteryBackupMode,
+          batteryBackupHours: isFiniteNum(rawHp.batteryBackupHours)
+            ? Math.round(clampNum(rawHp.batteryBackupHours, 1, 1000, 8) * 2) / 2
+            : DEFAULT_HOUSEHOLD_PROFILE.batteryBackupHours,
+          batteryBackupKwh: isFiniteNum(rawHp.batteryBackupKwh)
+            ? Math.round(clampNum(rawHp.batteryBackupKwh, 0.5, 5000, 5) * 10) / 10
+            : DEFAULT_HOUSEHOLD_PROFILE.batteryBackupKwh,
+          batteryReservePct: isFiniteNum(rawHp.batteryReservePct)
+            ? Math.round(clampNum(rawHp.batteryReservePct, 0, 80, 20))
+            : DEFAULT_HOUSEHOLD_PROFILE.batteryReservePct,
         }
         if (evVehicles !== undefined) {
           merged.evVehicles = evVehicles
@@ -300,7 +341,7 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
       batterySpec: sanitizeBatterySpec(parsed.batterySpec),
       taxCreditPct: isFiniteNum(parsed.taxCreditPct)
         ? Math.max(0, Math.min(60, parsed.taxCreditPct))
-        : 30,
+        : 0,
       solarFlatRebateUsd: isFiniteNum(parsed.solarFlatRebateUsd)
         ? Math.max(0, parsed.solarFlatRebateUsd)
         : 0,
@@ -308,7 +349,7 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
         ? Math.max(0, parsed.batteryFlatRebateUsd)
         : 0,
       annualBatteryVppCreditUsd: isFiniteNum(parsed.annualBatteryVppCreditUsd)
-        ? Math.max(0, Math.min(10000, parsed.annualBatteryVppCreditUsd))
+        ? Math.max(0, Math.min(50000, parsed.annualBatteryVppCreditUsd))
         : 0,
       utilityEscalationPct: isFiniteNum(parsed.utilityEscalationPct)
         ? Math.max(0, Math.min(12, parsed.utilityEscalationPct))

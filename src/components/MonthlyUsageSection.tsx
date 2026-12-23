@@ -3,6 +3,7 @@ import React, { useState } from 'react'
 import { MONTH_NAMES } from '../data/climate'
 import type { MonthlyUsageBreakdown } from '../engine/loadProfile'
 import type { MonthlyClimateData, SiteWeatherProfile } from '../types/models'
+import { GlossaryTerm } from './GlossaryTerm'
 import { NumericInput } from './NumericInput'
 
 interface MonthlyUsageSectionProps {
@@ -58,7 +59,7 @@ export const MonthlyUsageSection: React.FC<MonthlyUsageSectionProps> = React.mem
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-[#171917]">
-              Estimated monthly electricity consumption (kWh)
+              Estimated monthly electricity consumption (<GlossaryTerm id="kw-vs-kwh">kWh</GlossaryTerm>)
             </h3>
             <p className="text-xs text-[#5A5F5A] mt-0.5">
               {isUsageCustomized ? (
@@ -78,7 +79,9 @@ export const MonthlyUsageSection: React.FC<MonthlyUsageSectionProps> = React.mem
                 <>
                   Derived automatically from your <strong>Step 01 Household Daily Usage Habits</strong>{' '}
                   (home size, HVAC/water heater counts, EVs, sauna) and{' '}
-                  <strong>local monthly temperatures</strong> (heating &amp; cooling degree days). Override any month directly if you have actual utility bills.
+                  <strong>local monthly temperatures</strong> (
+                  <GlossaryTerm id="degree-days">heating &amp; cooling degree days</GlossaryTerm>).
+                  Override any month directly if you have actual utility bills.
                 </>
               )}
             </p>
@@ -176,7 +179,7 @@ export const MonthlyUsageSection: React.FC<MonthlyUsageSectionProps> = React.mem
                 <NumericInput
                   value={val}
                   min={0}
-                  max={25000}
+                  max={500000}
                   allowDecimal={false}
                   roundDecimals={0}
                   fallback={0}
@@ -201,21 +204,31 @@ export const MonthlyUsageSection: React.FC<MonthlyUsageSectionProps> = React.mem
               Local Monthly Cloud Cover &amp; Temperature Averages
             </h3>
             <p className="text-xs text-[#5A5F5A] mt-0.5 font-mono-num">
-              {climateLoading
-                ? 'Fetching 3-year 8,760-hr historical irradiance, wind & snow data for your coordinates...'
-                : isClimateCustomized
-                  ? `Custom cloud profile · ${avgCloudPct}% avg daytime solar cloud cover${
-                      siteWeather ? ` · 8,760-hr TMY (${siteWeather.timezone ?? 'local TZ'})` : ''
-                    }`
-                  : siteWeather
-                    ? `Open-Meteo ${siteWeather.yearsAnalyzed}-yr 8,760-hr TMY · ${
-                        siteWeather.timezone ?? 'Local TZ'
-                      } · ${avgCloudPct}% solar cloud · ${Math.round(
-                        siteWeather.annualSnowfallCm / 2.54,
-                      )} in/yr snow · ${(siteWeather.annualAvgWindMs * 2.23694).toFixed(1)} mph wind`
-                    : climate[0]?.source === 'open-meteo'
-                      ? `Open-Meteo 3-yr site average · ${avgCloudPct}% effective daytime solar cloud cover · Avg High / Low °F`
-                      : `Regional baseline · ${avgCloudPct}% effective daytime solar cloud cover · Avg High / Low °F`}
+              {climateLoading ? (
+                'Fetching 3-year 8,760-hr historical irradiance, wind & snow data for your coordinates...'
+              ) : isClimateCustomized ? (
+                <>
+                  Custom cloud profile · {avgCloudPct}% avg daytime solar cloud cover
+                  {siteWeather ? (
+                    <>
+                      {' '}
+                      · 8,760-hr <GlossaryTerm id="tmy">TMY</GlossaryTerm> (
+                      {siteWeather.timezone ?? 'local TZ'})
+                    </>
+                  ) : null}
+                </>
+              ) : siteWeather ? (
+                <>
+                  Open-Meteo {siteWeather.yearsAnalyzed}-yr 8,760-hr{' '}
+                  <GlossaryTerm id="tmy">TMY</GlossaryTerm> · {siteWeather.timezone ?? 'Local TZ'} ·{' '}
+                  {avgCloudPct}% solar cloud · {Math.round(siteWeather.annualSnowfallCm / 2.54)}{' '}
+                  in/yr snow · {(siteWeather.annualAvgWindMs * 2.23694).toFixed(1)} mph wind
+                </>
+              ) : climate[0]?.source === 'open-meteo' ? (
+                `Open-Meteo 3-yr site average · ${avgCloudPct}% effective daytime solar cloud cover · Avg High / Low °F`
+              ) : (
+                `Regional baseline · ${avgCloudPct}% effective daytime solar cloud cover · Avg High / Low °F`
+              )}
             </p>
           </div>
           <div className="flex items-center gap-3">

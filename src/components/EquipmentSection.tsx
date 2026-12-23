@@ -3,6 +3,7 @@ import React from 'react'
 import { BATTERY_CATALOG, SOLAR_PANEL_PRESETS } from '../data/equipment'
 import { OFF_GRID_MAX_BATTERY_UNITS } from '../engine/recommender'
 import type { BatterySpec, GridConnectionMode, SolarPanelSpec } from '../types/models'
+import { GlossaryTerm } from './GlossaryTerm'
 import { InfoTooltip } from './InfoTooltip'
 import { NumericInput } from './NumericInput'
 
@@ -79,10 +80,12 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
           })}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
-              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">Wattage (W DC)</label>
+              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
+                Wattage (<GlossaryTerm id="w-dc">W DC</GlossaryTerm>)
+              </label>
               <InfoTooltip
                 align="left"
                 label="How panel wattage affects the estimate"
@@ -91,8 +94,8 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
             </div>
             <NumericInput
               value={panelSpec.wattageW}
-              min={200}
-              max={800}
+              min={100}
+              max={2000}
               allowDecimal={false}
               roundDecimals={0}
               fallback={400}
@@ -164,7 +167,9 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
 
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
-              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">Est. Installed ($/W)</label>
+              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
+                Est. Installed (<GlossaryTerm id="w-dc">$/W</GlossaryTerm>)
+              </label>
               <InfoTooltip
                 align="right"
                 label="How installed cost per watt affects the estimate"
@@ -188,7 +193,9 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
 
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
-              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">Degradation (%/yr)</label>
+              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
+                <GlossaryTerm id="degradation">Degradation</GlossaryTerm> (%/yr)
+              </label>
               <InfoTooltip
                 align="right"
                 label="How panel annual degradation affects 25-year net savings"
@@ -237,7 +244,8 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
         <div className="space-y-2">
           <div className="flex items-center gap-1 text-xs font-semibold text-[#171917]">
             <span>
-              Multi-battery expansion architecture (when using 2–{effectiveMaxModules} modules)
+              Multi-battery <GlossaryTerm id="hybrid-inverter">expansion architecture</GlossaryTerm>{' '}
+              (when using 2–{effectiveMaxModules} modules)
             </span>
             <InfoTooltip
               align="left"
@@ -338,7 +346,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
               <label className="text-xs font-medium text-[#5A5F5A] leading-snug">Usable Capacity (kWh)</label>
@@ -350,8 +358,8 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
             </div>
             <NumericInput
               value={batterySpec.usableCapacityKwh}
-              min={2}
-              max={40}
+              min={1}
+              max={500}
               roundDecimals={1}
               fallback={13.5}
               onCommit={(v) =>
@@ -377,8 +385,8 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
             </div>
             <NumericInput
               value={batterySpec.maxDischargeKw}
-              min={1}
-              max={25}
+              min={0.5}
+              max={200}
               roundDecimals={1}
               fallback={11.5}
               onCommit={(v) =>
@@ -401,8 +409,8 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
             </div>
             <NumericInput
               value={batterySpec.maxChargeKw}
-              min={1}
-              max={20}
+              min={0.5}
+              max={200}
               roundDecimals={1}
               fallback={5.0}
               onCommit={(v) =>
@@ -427,7 +435,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
             <NumericInput
               value={batterySpec.maxChargeWithExpansionKw}
               min={batterySpec.maxChargeKw}
-              max={25}
+              max={250}
               roundDecimals={1}
               fallback={8.0}
               onCommit={(v) =>
@@ -441,7 +449,9 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
 
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
-              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">Round-Trip Eff. (%)</label>
+              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
+                <GlossaryTerm id="rte">Round-Trip Eff.</GlossaryTerm> (%)
+              </label>
               <InfoTooltip
                 align="left"
                 label="How round-trip efficiency affects the estimate"
@@ -498,8 +508,8 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
             </div>
             <NumericInput
               value={batterySpec.baseUnitCostUsd}
-              min={2000}
-              max={35000}
+              min={500}
+              max={500000}
               allowDecimal={false}
               roundDecimals={0}
               fallback={13500}
@@ -527,8 +537,8 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
             </div>
             <NumericInput
               value={batterySpec.expansionUnitCostUsd}
-              min={1500}
-              max={30000}
+              min={500}
+              max={500000}
               allowDecimal={false}
               roundDecimals={0}
               fallback={8800}
@@ -568,7 +578,9 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
 
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
-              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">Capacity Fade (%/yr)</label>
+              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
+                <GlossaryTerm id="degradation">Capacity Fade</GlossaryTerm> (%/yr)
+              </label>
               <InfoTooltip
                 align="right"
                 label="How annual battery capacity fade affects 25-year net savings"
@@ -597,20 +609,23 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-[#171917]">
-              Incentives, tax credits, utility rebates &amp; VPP programs
+              Incentives, tax credits, utility rebates &amp;{' '}
+              <GlossaryTerm id="vpp">VPP</GlossaryTerm> programs
             </h3>
             <p className="text-xs text-[#5A5F5A] mt-0.5">
-              Combine upfront percentage tax credits and flat utility rebates with recurring Virtual Power Plant (VPP) battery grid-dispatch credits.
+              Defaults to 0% tax credit (no federal residential solar credit). Add any state/local
+              percentage tax credits, flat utility rebates, or recurring{' '}
+              <GlossaryTerm id="vpp">Virtual Power Plant (VPP)</GlossaryTerm> grid-dispatch credits.
             </p>
           </div>
-          {(taxCreditPct !== 30 ||
+          {(taxCreditPct !== 0 ||
             solarFlatRebateUsd !== 0 ||
             batteryFlatRebateUsd !== 0 ||
             annualBatteryVppCreditUsd !== 0) && (
             <button
               type="button"
               onClick={() => {
-                onChangeTaxCreditPct(30)
+                onChangeTaxCreditPct(0)
                 onChangeSolarFlatRebateUsd(0)
                 onChangeBatteryFlatRebateUsd(0)
                 onChangeAnnualBatteryVppCreditUsd(0)
@@ -626,36 +641,18 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {/* Percentage Tax Credit */}
           <div className="flex flex-col justify-between gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
-                <label
-                  htmlFor="incentive-tax-credit-pct"
-                  className="text-xs font-semibold text-[#171917]"
-                >
-                  Percentage credit (%)
-                </label>
-                <InfoTooltip
-                  align="left"
-                  label="How percentage tax credit affects the estimate"
-                  text="Percentage deducted from gross solar + battery system cost (set to 0% for unsubsidized payback, or enter federal/state tax credit %)."
-                />
-              </div>
-              <div className="flex items-center gap-1">
-                {[0, 30].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => onChangeTaxCreditPct(pct)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-mono-num border cursor-pointer ${
-                      taxCreditPct === pct
-                        ? 'bg-[#171917] text-[#F5F3EE] border-[#171917]'
-                        : 'bg-[#FAF9F6] text-[#171917] border-[#C8C3B8] hover:border-[#171917]'
-                    }`}
-                  >
-                    {pct}%
-                  </button>
-                ))}
-              </div>
+            <div className="flex items-center gap-1">
+              <label
+                htmlFor="incentive-tax-credit-pct"
+                className="text-xs font-semibold text-[#171917]"
+              >
+                Percentage credit (%)
+              </label>
+              <InfoTooltip
+                align="left"
+                label="How percentage tax credit affects the estimate"
+                text="Percentage deducted from gross solar + battery system cost. Defaults to 0% since the 30% US federal residential tax credit expired; enter any state/local percentage tax credit if applicable."
+              />
             </div>
             <NumericInput
               id="incentive-tax-credit-pct"
@@ -692,7 +689,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
               id="incentive-solar-flat-usd"
               value={solarFlatRebateUsd}
               min={0}
-              max={50000}
+              max={500000}
               allowDecimal={false}
               roundDecimals={0}
               fallback={0}
@@ -723,7 +720,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
               id="incentive-battery-flat-usd"
               value={batteryFlatRebateUsd}
               min={0}
-              max={50000}
+              max={500000}
               allowDecimal={false}
               roundDecimals={0}
               fallback={0}
@@ -743,7 +740,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
                   htmlFor="incentive-battery-vpp-annual-usd"
                   className="text-xs font-semibold text-[#171917]"
                 >
-                  Annual VPP credit ($/yr)
+                  Annual <GlossaryTerm id="vpp">VPP</GlossaryTerm> credit ($/yr)
                 </label>
                 <InfoTooltip
                   align="right"
@@ -759,7 +756,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
               id="incentive-battery-vpp-annual-usd"
               value={annualBatteryVppCreditUsd}
               min={0}
-              max={5000}
+              max={50000}
               allowDecimal={false}
               roundDecimals={0}
               fallback={0}

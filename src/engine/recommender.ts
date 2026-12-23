@@ -1,5 +1,6 @@
 import { MONTH_NAMES } from '../data/climate'
-import { formatDemandWindowLabel } from '../data/utilities/planBuilders'
+import { formatDemandRateSummary, formatDemandWindowLabel } from '../data/utilities/planBuilders'
+import { resolveBatteryBackupReserve } from './loadProfile'
 import type {
   BatterySpec,
   FinancingOptions,
@@ -141,7 +142,16 @@ function buildPhysicsCacheKey(params: {
       ? 'off-grid'
       : `${plan.id}:${plan.monthlyBaseChargeUsd}:${plan.holidayOffPeak ? 1 : 0}:${plan.netMetering.mode}:${plan.netMetering.trueUpMonth}:${plan.netMetering.avoidedCostRatePerKwh}:${plan.netMetering.nonBypassableChargePerKwh ?? 0}:${
           plan.demandCharge
-            ? `${plan.demandCharge.ratePerKw},${plan.demandCharge.startHour}-${plan.demandCharge.endHour},${plan.demandCharge.intervalMinutes},${plan.demandCharge.daysOfWeek.join('')}`
+            ? `${plan.demandCharge.ratePerKw},${plan.demandCharge.startHour}-${plan.demandCharge.endHour},${plan.demandCharge.intervalMinutes},${plan.demandCharge.daysOfWeek.join('')}:${
+                plan.demandCharge.seasonalOverrides
+                  ?.map(
+                    (o) =>
+                      `${o.months.join('')}=${o.ratePerKw}@${
+                        o.windows?.map((w) => `${w.daysOfWeek.join('')}:${w.startHour}-${w.endHour}`).join('/') ?? ''
+                      }`,
+                  )
+                  .join(',') ?? ''
+              }`
             : 'nd'
         }:${plan.periods
           .map(
@@ -166,7 +176,11 @@ function buildPhysicsCacheKey(params: {
     )
     .join(';')
 
-  const hpSig = `${hp.homeSizeSqFt}:${hp.householdSize}:${hp.occupancy}:${hp.heating}:${hp.heatingUnits}:${hp.cooling}:${hp.coolingUnits}:${hp.waterHeater}:${hp.waterHeaterUnits}:${hp.evCount}:${hp.evCharging}:${evSig}:${hp.electricCookingEvening ? 1 : 0}:${hp.hasHotTubOrSpa ? 1 : 0}:${hp.hasSauna ? 1 : 0}:${hp.hasSteamShower ? 1 : 0}:${hp.hasWellPump ? 1 : 0}:${hp.wholeHouseHumidifier}:${hp.hasWholeHouseDehumidifier ? 1 : 0}:${hp.shiftsFlexibleAppliances ? 1 : 0}:${hp.wantsBatteryBackup ? hp.batteryReservePct : -1}`
+  const backupSig = hp.wantsBatteryBackup
+    ? `${hp.batteryBackupMode ?? 'pct'}:${hp.batteryBackupHours ?? ''}:${hp.batteryBackupKwh ?? ''}:${hp.batteryReservePct}`
+    : '-1'
+
+  const hpSig = `${hp.homeSizeSqFt}:${hp.householdSize}:${hp.occupancy}:${hp.heating}:${hp.heatingUnits}:${hp.cooling}:${hp.coolingUnits}:${hp.waterHeater}:${hp.waterHeaterUnits}:${hp.evCount}:${hp.evCharging}:${evSig}:${hp.electricCookingEvening ? 1 : 0}:${hp.hasHotTubOrSpa ? 1 : 0}:${hp.hasSauna ? 1 : 0}:${hp.hasSteamShower ? 1 : 0}:${hp.hasWellPump ? 1 : 0}:${hp.wholeHouseHumidifier}:${hp.hasWholeHouseDehumidifier ? 1 : 0}:${hp.shiftsFlexibleAppliances ? 1 : 0}:${backupSig}`
 
   const usageSig = monthlyUsageKwh.map((v) => Math.round(v)).join(',')
   const climateSig = `${getObjectId(siteWeather)}:${climate.map((c) => `${c.cloudCoverPct}:${c.source[0]}`).join(',')}`
@@ -1052,22 +1066,32 @@ export function estimateRecommendedBatteryUnits(params: {
   const annualKwh = monthlyUsageKwh.reduce((s, v) => s + Math.max(0, v), 0)
   const avgDailyKwh = annualKwh / 365
   const peakMonthDailyKwh = Math.max(...monthlyUsageKwh, 0) / 30
+  const moduleKwh = Math.max(2, batterySpec.usableCapacityKwh)
 
-  const effectiveReserveFrac = householdProfile.wantsBatteryBackup
-    ? Math.min(0.5, Math.max(0, householdProfile.batteryReservePct / 100))
-    : 0
-  const usableCyclePerModuleKwh = Math.max(
-    2,
-    batterySpec.usableCapacityKwh * (1 - effectiveReserveFrac),
+  if (!householdProfile.wantsBatteryBackup) {
+    const targetCycleKwh = avgDailyKwh * 0.42
+    const needed = Math.ceil(targetCycleKwh / moduleKwh)
+    return Math.max(1, Math.min(batterySpec.maxUnits, needed))
+  }
+
+  const resolvedSingle = resolveBatteryBackupReserve({
+    householdProfile,
+    monthlyUsageKwh,
+    totalBatteryCapacityKwh: moduleKwh,
+  })
+  const targetReserveKwh = resolvedSingle.targetReserveKwh
+  // Minimum modules required so the requested outage buffer fits inside <= 80% of total bank capacity
+  const minUnitsForBackup =
+    targetReserveKwh > 0 ? Math.ceil(targetReserveKwh / Math.max(1, moduleKwh * 0.8)) : 1
+
+  // Reserve room for evening TOU shifting alongside the dedicated outage buffer
+  const targetCycleKwh = Math.max(6, Math.min(avgDailyKwh * 0.35, peakMonthDailyKwh * 0.35))
+  let needed = Math.max(
+    minUnitsForBackup,
+    Math.ceil((targetReserveKwh + targetCycleKwh) / moduleKwh),
   )
 
-  const targetCycleKwh = householdProfile.wantsBatteryBackup
-    ? Math.max(avgDailyKwh * 0.5, peakMonthDailyKwh * 0.42)
-    : avgDailyKwh * 0.42
-
-  let needed = Math.ceil(targetCycleKwh / usableCyclePerModuleKwh)
-
-  if (householdProfile.wantsBatteryBackup && avgDailyKwh >= 38 && needed < 2) {
+  if (avgDailyKwh >= 45 && needed < 2) {
     needed = 2
   }
 
@@ -1514,14 +1538,35 @@ export function computeSystemRecommendation(params: {
       bestAutoBatteryUnits = bestOptionB.batteryUnits
     }
   } else {
-    // Grid-Tied & Zero-Export economic optimization:
-    // Size Option A (Solar Only, 0 batteries) and Option B (Solar + Battery, >= 1 battery)
-    // independently so each configuration uses the panel count best suited to its physics.
+    // Grid-Tied, Net Billing & Zero-Export optimization:
+    // Minimize breakeven years (with a narrow 0.4-yr tie-breaker favoring stronger 25-yr net savings
+    // so full right-sized arrays win over partial arrays with identical payback). Size Option A
+    // (Solar Only, 0 batteries) and Option B (Solar + Battery, >= 1 battery) independently.
     const unconstrained100PctPanels = Math.min(totalViablePanels, Math.max(0, panelsFor100Pct))
+    const resolvedTargetForBackup = resolveBatteryBackupReserve({
+      householdProfile,
+      monthlyUsageKwh,
+      totalBatteryCapacityKwh: batterySpec.usableCapacityKwh,
+    })
+    const minBackupUnitsNeeded =
+      householdProfile.wantsBatteryBackup && resolvedTargetForBackup.targetReserveKwh > 0
+        ? Math.min(
+            maxBatteryUnits,
+            Math.max(
+              1,
+              Math.ceil(
+                resolvedTargetForBackup.targetReserveKwh /
+                  Math.max(1, batterySpec.usableCapacityKwh * 0.8),
+              ),
+            ),
+          )
+        : 1
+
     const candidateBatteryCounts = Array.from(
       new Set([
         0,
         1,
+        minBackupUnitsNeeded,
         ...(isZeroExport || hasAvoidedCostExport ? [2] : []),
         estimatedStorageUnits,
         Math.min(maxBatteryUnits, estimatedStorageUnits + 1),
@@ -1536,6 +1581,8 @@ export function computeSystemRecommendation(params: {
               unconstrained100PctPanels,
               autoPanelCount,
               Math.min(unconstrained100PctPanels, maxPanelsSingleInverter),
+              Math.max(1, Math.round(unconstrained100PctPanels * 0.6)),
+              Math.max(1, Math.round(unconstrained100PctPanels * 0.75)),
               ...(isZeroExport || hasAvoidedCostExport
                 ? [
                     Math.max(1, Math.round(unconstrained100PctPanels * 0.25)),
@@ -1550,11 +1597,18 @@ export function computeSystemRecommendation(params: {
             ]),
           ).filter((n) => n > 0)
 
-    let bestZeroBatPanelCount = autoPanelCount
-    let bestZeroBatScore = -Infinity
-    let bestStoragePanelCount = autoPanelCount
-    let bestStorageUnits = estimatedStorageUnits
-    let bestStorageScore = -Infinity
+    interface GridCandidate {
+      panelCount: number
+      batteryUnits: number
+      breakevenYears: number | null
+      net25YrUsd: number
+      solarOffsetPct: number
+      tieBreakScore: number
+      meetsBackupTarget: boolean
+    }
+
+    const zeroBatCandidates: GridCandidate[] = []
+    const storageCandidates: GridCandidate[] = []
 
     for (const pCount of candidatePanels) {
       // Evaluate 0-battery bill once per plan and reuse for bUnits === 0 (avoids duplicate 365-day runs!)
@@ -1628,7 +1682,7 @@ export function computeSystemRecommendation(params: {
             batteryFlatRebateUsd,
           })
 
-          const { net25YrUsd } = computeTwentyFiveYearNetSavings({
+          const { net25YrUsd, breakevenYears } = computeTwentyFiveYearNetSavings({
             solarOnlyAnnualSavingsUsd: solarOnlySavings,
             totalAnnualSavingsUsd: annualSavings,
             annualSolarKwh: evalRes.annualSolarKwh,
@@ -1643,33 +1697,57 @@ export function computeSystemRecommendation(params: {
             utilityInflationPct,
           })
 
-          const backupAlignmentBonus =
-            householdProfile.wantsBatteryBackup && bUnits === estimatedStorageUnits ? 2200 : 0
           const overSizePenalty =
-            evalRes.solarOffsetPct > 116 ? (evalRes.solarOffsetPct - 116) * 120 : 0
-          const score = net25YrUsd + backupAlignmentBonus - overSizePenalty
+            evalRes.solarOffsetPct > 112 ? (evalRes.solarOffsetPct - 112) * 150 : 0
+          const backupAlignmentBonus =
+            householdProfile.wantsBatteryBackup && bUnits === estimatedStorageUnits ? 1500 : 0
+          const cand: GridCandidate = {
+            panelCount: pCount,
+            batteryUnits: bUnits,
+            breakevenYears,
+            net25YrUsd,
+            solarOffsetPct: evalRes.solarOffsetPct,
+            tieBreakScore: net25YrUsd + backupAlignmentBonus - overSizePenalty,
+            meetsBackupTarget: !householdProfile.wantsBatteryBackup || bUnits >= minBackupUnitsNeeded,
+          }
 
           if (bUnits === 0) {
-            if (score > bestZeroBatScore) {
-              bestZeroBatScore = score
-              bestZeroBatPanelCount = pCount
-            }
+            zeroBatCandidates.push(cand)
           } else {
-            if (score > bestStorageScore) {
-              bestStorageScore = score
-              bestStoragePanelCount = pCount
-              bestStorageUnits = bUnits
-            }
+            storageCandidates.push(cand)
           }
         }
       }
     }
 
-    optionAPanelCount = bestZeroBatScore > -Infinity ? bestZeroBatPanelCount : autoPanelCount
+    const pickFastestBreakeven = (pool: GridCandidate[]): GridCandidate | null => {
+      if (pool.length === 0) return null
+      const breaking = pool.filter((c) => c.breakevenYears !== null)
+      if (breaking.length === 0) {
+        return [...pool].sort((a, b) => b.tieBreakScore - a.tieBreakScore)[0]
+      }
+      const minBrk = Math.min(...breaking.map((c) => c.breakevenYears as number))
+      // Among candidates within 0.4 yrs of the fastest breakeven, prefer higher lifetime net savings
+      const nearBest = breaking.filter((c) => (c.breakevenYears as number) <= minBrk + 0.4)
+      return [...nearBest].sort(
+        (a, b) =>
+          b.tieBreakScore - a.tieBreakScore ||
+          (a.breakevenYears as number) - (b.breakevenYears as number),
+      )[0]
+    }
+
+    const bestZeroBatCand = pickFastestBreakeven(zeroBatCandidates)
+    const eligibleStoragePool =
+      householdProfile.wantsBatteryBackup && storageCandidates.some((c) => c.meetsBackupTarget)
+        ? storageCandidates.filter((c) => c.meetsBackupTarget)
+        : storageCandidates
+    const bestStorageCand = pickFastestBreakeven(eligibleStoragePool)
+
+    optionAPanelCount = bestZeroBatCand ? bestZeroBatCand.panelCount : autoPanelCount
     optionABatteryUnits = 0
-    bestAutoStorageUnits = bestStorageScore > -Infinity ? bestStorageUnits : estimatedStorageUnits
+    bestAutoStorageUnits = bestStorageCand ? bestStorageCand.batteryUnits : estimatedStorageUnits
     optionBPanelCount = Math.min(
-      bestStorageScore > -Infinity ? bestStoragePanelCount : autoPanelCount,
+      bestStorageCand ? bestStorageCand.panelCount : autoPanelCount,
       getMaxPanelsForBatteryConfig({
         totalRoofPanels: totalPhysicalPanels,
         panelSpec,
@@ -1678,9 +1756,19 @@ export function computeSystemRecommendation(params: {
       }),
     )
 
+    // When battery backup is NOT desired, minimize breakeven cost: recommend Solar Only unless
+    // Solar + Battery genuinely achieves a strictly faster breakeven (e.g. NEM 3.0 / Zero-Export).
+    const storageBreaksEvenFaster =
+      bestStorageCand !== null &&
+      bestStorageCand.breakevenYears !== null &&
+      bestStorageCand.net25YrUsd > 0 &&
+      (bestZeroBatCand === null ||
+        bestZeroBatCand.breakevenYears === null ||
+        bestStorageCand.breakevenYears < bestZeroBatCand.breakevenYears - 0.3)
+
     const preferStorage =
       totalViablePanels > 0 &&
-      (householdProfile.wantsBatteryBackup || bestStorageScore > bestZeroBatScore)
+      (householdProfile.wantsBatteryBackup || storageBreaksEvenFaster)
     if (preferStorage) {
       autoRecommendedOption = 'solar-plus-battery'
       bestAutoPanelCount = optionBPanelCount
@@ -2027,12 +2115,17 @@ export function computeSystemRecommendation(params: {
     }
 
     if (!isOffGrid) {
+      const resolvedOptBReserve = resolveBatteryBackupReserve({
+        householdProfile,
+        monthlyUsageKwh,
+        totalBatteryCapacityKwh: solarPlusBatteryOption.batteryCapacityKwh,
+      })
       honestInsights.push(
         `Based on your ${annualLoadKwh.toLocaleString()} kWh/yr home consumption${
-          householdProfile.wantsBatteryBackup
-            ? ` and ${householdProfile.batteryReservePct}% outage backup reserve`
-            : ''
-        }, a right-sized storage system uses ${bestAutoStorageUnits} battery module${
+          resolvedOptBReserve.enabled
+            ? ` and ${resolvedOptBReserve.summaryLabel} outage backup target`
+            : ' (with no dedicated outage backup reserve — sized strictly to minimize breakeven)'
+        }, the Solar + Battery option uses ${bestAutoStorageUnits} battery module${
           bestAutoStorageUnits > 1 ? 's' : ''
         } (${solarPlusBatteryOption.batteryCapacityKwh} kWh total), adding ~$${Math.max(
           0,
@@ -2129,10 +2222,9 @@ export function computeSystemRecommendation(params: {
     if (!isOffGrid && selectedPlanObj.demandCharge && selectedRecommended.annualDemandChargeUsd > 100) {
       const dc = selectedPlanObj.demandCharge
       const winText = formatDemandWindowLabel(dc)
+      const rateText = formatDemandRateSummary(dc)
       honestInsights.push(
-        `Under ${selectedPlanObj.code}, monthly peak demand charges (${winText} at $${dc.ratePerKw.toFixed(
-          2,
-        )}/kW) account for ~$${Math.round(
+        `Under ${selectedPlanObj.code}, monthly peak demand charges (${winText} at ${rateText}) account for ~$${Math.round(
           selectedRecommended.annualDemandChargeUsd,
         )}/yr in this view. Battery peak-shaving or staggering heavy appliances reduces this fee directly.`,
       )

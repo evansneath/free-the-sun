@@ -53,7 +53,7 @@ export const EvManagerModal: React.FC<EvManagerModalProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -278,7 +278,7 @@ export const EvManagerModal: React.FC<EvManagerModalProps> = ({
           </div>
 
           {/* Right Column: Selected EV Editor */}
-          <div className="md:col-span-8 p-5 space-y-5 overflow-y-auto max-h-[68vh]">
+          <div className="md:col-span-8 p-5 space-y-5 md:overflow-y-auto md:max-h-[68vh]">
             {!selectedEv || !selectedSummary ? (
               <div className="py-8 text-center space-y-4">
                 <div className="text-sm font-semibold text-[#171917]">
@@ -410,7 +410,7 @@ export const EvManagerModal: React.FC<EvManagerModalProps> = ({
                       <NumericInput
                         value={selectedEv.commuteMilesPerDay}
                         min={0}
-                        max={300}
+                        max={1000}
                         allowDecimal={false}
                         roundDecimals={0}
                         fallback={0}
@@ -473,7 +473,7 @@ export const EvManagerModal: React.FC<EvManagerModalProps> = ({
                       <NumericInput
                         value={selectedEv.extraMilesPerWeek}
                         min={0}
-                        max={600}
+                        max={5000}
                         allowDecimal={false}
                         roundDecimals={0}
                         fallback={0}

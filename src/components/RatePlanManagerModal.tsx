@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useState } from 'react'
 import {
   ALL_US_STATE_CODES,
   formatDemandWindowLabel,
+  formatMonthsShort,
+  formatTimeWindowsShort,
   US_STATE_NAMES,
 } from '../data/utilities/planBuilders'
 import {
@@ -21,6 +23,32 @@ interface RatePlanManagerModalProps {
   onClose: () => void
 }
 
+const SEASON_MONTH_PRESETS: Array<{ key: string; label: string; months?: number[] }> = [
+  { key: 'all', label: 'All year', months: undefined },
+  { key: '5,6,7,8', label: 'Jun–Sep', months: [5, 6, 7, 8] },
+  { key: '0,1,2,3,4,9,10,11', label: 'Oct–May', months: [0, 1, 2, 3, 4, 9, 10, 11] },
+  { key: '4,5,6,7,8,9', label: 'May–Oct', months: [4, 5, 6, 7, 8, 9] },
+  { key: '0,1,2,3,10,11', label: 'Nov–Apr', months: [0, 1, 2, 3, 10, 11] },
+  { key: '5,6,7,8,9', label: 'Jun–Oct', months: [5, 6, 7, 8, 9] },
+  { key: '0,1,2,3,4,10,11', label: 'Nov–May', months: [0, 1, 2, 3, 4, 10, 11] },
+  { key: '3,4,5,6,7,8', label: 'Apr–Sep', months: [3, 4, 5, 6, 7, 8] },
+  { key: '0,1,2,9,10,11', label: 'Oct–Mar', months: [0, 1, 2, 9, 10, 11] },
+  { key: '3,4,5,6,7,8,9', label: 'Apr–Oct', months: [3, 4, 5, 6, 7, 8, 9] },
+  { key: '0,1,2,10,11', label: 'Nov–Mar', months: [0, 1, 2, 10, 11] },
+  { key: '5,6,7', label: 'Jun–Aug', months: [5, 6, 7] },
+  { key: '0,1,2,3,4,8,9,10,11', label: 'Sep–May', months: [0, 1, 2, 3, 4, 8, 9, 10, 11] },
+  { key: '0,1,2,11', label: 'Dec–Mar', months: [0, 1, 2, 11] },
+  { key: '3,4,9,10', label: 'Apr–May, Oct–Nov', months: [3, 4, 9, 10] },
+]
+
+function normalizeMonthsKey(months?: number[]): string {
+  if (!months || months.length === 0 || months.length >= 12) return 'all'
+  return Array.from(new Set(months))
+    .filter((m) => m >= 0 && m <= 11)
+    .sort((a, b) => a - b)
+    .join(',')
+}
+
 export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
   providers,
   activeProviderId,
@@ -36,7 +64,7 @@ export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -189,6 +217,7 @@ export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
             </label>
             <button
               type="button"
+              aria-label="Close utility rate catalog"
               onClick={onClose}
               className="p-1.5 text-[#5A5F5A] hover:text-[#171917] cursor-pointer"
             >
@@ -206,7 +235,7 @@ export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12">
           {/* Provider list */}
-          <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-[#D9D4C9] bg-[#FAF9F6] p-4 space-y-2.5 overflow-y-auto max-h-[64vh]">
+          <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-[#D9D4C9] bg-[#FAF9F6] p-4 space-y-2.5 md:overflow-y-auto md:max-h-[64vh]">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5A5F5A]">
                 Providers ({filteredDraft.length}/{draft.length})
@@ -266,7 +295,7 @@ export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
           </div>
 
           {/* Selected Provider Plans Editor */}
-          <div className="md:col-span-8 p-5 space-y-5 overflow-y-auto max-h-[64vh]">
+          <div className="md:col-span-8 p-5 space-y-5 md:overflow-y-auto md:max-h-[64vh]">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-5">
                 <label className="text-[11px] font-semibold text-[#5A5F5A]">Provider Name</label>
@@ -615,12 +644,44 @@ export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
                             >
                               {hasBlocks ? 'Use flat rate' : '+ Block tiers'}
                             </button>
-                            <span className="text-[11px] font-mono-num text-[#5A5F5A] ml-auto">
-                              {period.windows?.length
-                                ? period.windows
-                                    .map((w) => `${w.startHour}:00–${w.endHour}:00`)
-                                    .join(', ')
-                                : 'All other hours'}
+                            <span className="text-[11px] font-mono-num text-[#5A5F5A] ml-auto flex items-center gap-2">
+                              {(() => {
+                                const currentKey = normalizeMonthsKey(period.months)
+                                const hasPreset = SEASON_MONTH_PRESETS.some(
+                                  (pr) => pr.key === currentKey,
+                                )
+                                return (
+                                  <select
+                                    aria-label={`Season months for ${period.name}`}
+                                    value={currentKey}
+                                    onChange={(e) => {
+                                      const val = e.target.value
+                                      if (val === 'all') {
+                                        updatePeriod({ months: undefined })
+                                      } else {
+                                        const parsed = val
+                                          .split(',')
+                                          .map((n) => Number(n))
+                                          .filter((n) => Number.isInteger(n) && n >= 0 && n <= 11)
+                                        updatePeriod({ months: parsed.length > 0 ? parsed : undefined })
+                                      }
+                                    }}
+                                    className="rounded border border-[#D9D4C9] bg-[#FAF9F6] px-1.5 py-0.5 text-[10px] font-mono-num text-[#171917] focus:outline-none focus:border-[#171917]"
+                                  >
+                                    {SEASON_MONTH_PRESETS.map((pr) => (
+                                      <option key={pr.key} value={pr.key}>
+                                        {pr.label}
+                                      </option>
+                                    ))}
+                                    {!hasPreset && (
+                                      <option value={currentKey}>
+                                        {formatMonthsShort(period.months)}
+                                      </option>
+                                    )}
+                                  </select>
+                                )
+                              })()}
+                              <span>{formatTimeWindowsShort(period.windows)}</span>
                             </span>
                           </div>
 
@@ -695,30 +756,70 @@ export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
                   </div>
 
                   {plan.demandCharge && (
-                    <div className="rounded bg-white border border-[#9F2323]/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#9F2323]">
-                        {plan.demandCharge.label} ({formatDemandWindowLabel(plan.demandCharge)})
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <span>$</span>
-                        <NumericInput
-                          value={plan.demandCharge.ratePerKw}
-                          min={0}
-                          max={100}
-                          roundDecimals={2}
-                          fallback={0}
-                          onCommit={(v) =>
-                            updatePlan(selectedProv.id, plan.id, {
-                              demandCharge: {
-                                ...plan.demandCharge!,
-                                ratePerKw: v,
-                              },
-                            })
-                          }
-                          className="w-16 rounded border border-[#C8C3B8] px-1.5 py-0.5 font-mono-num text-xs text-[#171917] focus:outline-none focus:border-[#171917]"
-                        />
-                        <span className="text-[11px] text-[#5A5F5A]">/kW·mo</span>
+                    <div className="rounded bg-white border border-[#9F2323]/30 px-3 py-2 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#9F2323]">
+                          {plan.demandCharge.label} ({formatDemandWindowLabel(plan.demandCharge)})
+                        </span>
+                        {(!plan.demandCharge.seasonalOverrides ||
+                          plan.demandCharge.seasonalOverrides.length === 0) && (
+                          <div className="flex items-center gap-1">
+                            <span>$</span>
+                            <NumericInput
+                              value={plan.demandCharge.ratePerKw}
+                              min={0}
+                              max={100}
+                              roundDecimals={2}
+                              fallback={0}
+                              onCommit={(v) =>
+                                updatePlan(selectedProv.id, plan.id, {
+                                  demandCharge: {
+                                    ...plan.demandCharge!,
+                                    ratePerKw: v,
+                                  },
+                                })
+                              }
+                              className="w-16 rounded border border-[#C8C3B8] px-1.5 py-0.5 font-mono-num text-xs text-[#171917] focus:outline-none focus:border-[#171917]"
+                            />
+                            <span className="text-[11px] text-[#5A5F5A]">/kW·mo</span>
+                          </div>
+                        )}
                       </div>
+                      {plan.demandCharge.seasonalOverrides &&
+                        plan.demandCharge.seasonalOverrides.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-[#E6E2D8]">
+                            {plan.demandCharge.seasonalOverrides.map((ov, ovIdx) => (
+                              <div key={ovIdx} className="flex items-center gap-1.5">
+                                <span className="text-[11px] text-[#5A5F5A]">
+                                  {ov.label ?? formatMonthsShort(ov.months)} ({formatMonthsShort(ov.months)}):
+                                </span>
+                                <span>$</span>
+                                <NumericInput
+                                  value={ov.ratePerKw}
+                                  min={0}
+                                  max={100}
+                                  roundDecimals={2}
+                                  fallback={0}
+                                  onCommit={(v) => {
+                                    const nextOverrides = plan.demandCharge!.seasonalOverrides!.map(
+                                      (item, idx) =>
+                                        idx === ovIdx ? { ...item, ratePerKw: v } : item,
+                                    )
+                                    updatePlan(selectedProv.id, plan.id, {
+                                      demandCharge: {
+                                        ...plan.demandCharge!,
+                                        ratePerKw: nextOverrides[0]?.ratePerKw ?? v,
+                                        seasonalOverrides: nextOverrides,
+                                      },
+                                    })
+                                  }}
+                                  className="w-16 rounded border border-[#C8C3B8] px-1.5 py-0.5 font-mono-num text-xs text-[#171917] focus:outline-none focus:border-[#171917]"
+                                />
+                                <span className="text-[11px] text-[#5A5F5A]">/kW</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                     </div>
                   )}
                 </div>

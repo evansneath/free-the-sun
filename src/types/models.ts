@@ -116,6 +116,17 @@ export interface RatePeriod {
   color: string
 }
 
+export interface SeasonalDemandOverride {
+  /** Short season label (e.g., "Summer", "Summer Peak", "Winter") */
+  label?: string
+  /** Month indices (0 = Jan .. 11 = Dec) this seasonal demand override applies to */
+  months: number[]
+  /** Monthly demand rate ($/kW) applied during these months */
+  ratePerKw: number
+  /** Optional seasonal demand windows (supports split windows like 5–9 AM & 5–9 PM in winter) */
+  windows?: TimeWindow[]
+}
+
 export interface DemandChargeRule {
   label: string
   ratePerKw: number
@@ -127,6 +138,8 @@ export interface DemandChargeRule {
   endHour: number
   /** Averaging interval in minutes (e.g., 60 for 1-hour peak interval) */
   intervalMinutes: number
+  /** Optional seasonal rate and/or window overrides (e.g., APS summer vs. winter demand, SRP 3-season demand) */
+  seasonalOverrides?: SeasonalDemandOverride[]
   description: string
 }
 
@@ -187,6 +200,7 @@ export type WaterHeaterType = 'gas-propane' | 'electric-tank' | 'heat-pump-water
 export type EvChargingSchedule = 'none' | 'overnight' | 'evening-peak' | 'midday-solar'
 export type EvVehicleClass = 'sedan' | 'suv' | 'truck' | 'phev' | 'custom'
 export type HumidifierType = 'none' | 'evaporative' | 'steam'
+export type BatteryBackupBufferMode = 'hours' | 'kwh'
 
 export interface EvVehicleProfile {
   id: string
@@ -235,9 +249,15 @@ export interface HouseholdProfile {
   hasWholeHouseDehumidifier: boolean
   /** Shifts laundry/dishwasher outside 4–10 PM */
   shiftsFlexibleAppliances: boolean
-  /** Whether the homeowner wants battery backup for grid outage security */
+  /** Whether the homeowner wants battery backup for grid outage security (default: false) */
   wantsBatteryBackup: boolean
-  /** Desired battery backup reserve percentage (0–50%) when wantsBatteryBackup is true */
+  /** How desired outage backup buffer is specified: load-shed hours of home load or fixed kWh */
+  batteryBackupMode?: BatteryBackupBufferMode
+  /** Desired hours of essential (load-shed) household backup to hold in reserve (1–48 hrs) */
+  batteryBackupHours?: number
+  /** Desired fixed energy reserve to hold for outages (kWh) */
+  batteryBackupKwh?: number
+  /** Legacy percentage reserve (0–80%); used as fallback when batteryBackupMode is unspecified */
   batteryReservePct: number
 }
 

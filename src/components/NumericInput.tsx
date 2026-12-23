@@ -23,9 +23,13 @@ interface NumericInputProps {
 }
 
 /**
- * Ergonomic numeric text input that never clamps or snaps back mid-keystroke.
- * Updates live whenever the typed number is within `[min, max]`, clamps cleanly
- * on blur or Enter, and genuinely cancels/reverts on Escape.
+ * Ergonomic numeric text input that never snaps back mid-keystroke while still keeping
+ * downstream calculations accurate:
+ * - Values within `[min, max]` commit live on every keystroke.
+ * - Values above `max` commit `max` live (so calculations never stay stuck on a stale prefix
+ *   like `11` when typing `111` past an upper safety limit) and highlight the field until blur.
+ * - Values below `min` wait until blur/Enter so multi-digit numbers (e.g. typing `4` → `435`
+ *   when `min=200`) are effortless to enter, while Escape cleanly cancels back to the pre-edit value.
  */
 export const NumericInput: React.FC<NumericInputProps> = ({
   id,
@@ -78,6 +82,9 @@ export const NumericInput: React.FC<NumericInputProps> = ({
     onCommit(finalVal)
   }
 
+  const parsedDraft = draft.trim() !== '' && draft !== '.' ? Number(draft) : NaN
+  const isDraftAboveMax = focused && Number.isFinite(parsedDraft) && parsedDraft > max
+
   const suffixPaddingClass = !suffix
     ? ''
     : suffix.length <= 1
@@ -94,6 +101,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
       type="text"
       inputMode={allowDecimal ? 'decimal' : 'numeric'}
       placeholder={placeholder}
+      title={isDraftAboveMax ? `Maximum supported value is ${max.toLocaleString()}` : undefined}
       value={draft}
       onFocus={() => {
         revertingRef.current = false
@@ -114,8 +122,13 @@ export const NumericInput: React.FC<NumericInputProps> = ({
         }
         if (sanitized !== '.' && !sanitized.endsWith('.')) {
           const parsed = Number(sanitized)
-          if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
-            onCommit(normalize(parsed))
+          if (Number.isFinite(parsed)) {
+            if (parsed >= min && parsed <= max) {
+              onCommit(normalize(parsed))
+            } else if (parsed > max) {
+              // Commit safety ceiling immediately instead of leaving calculations stuck on prior prefix
+              onCommit(normalize(max))
+            }
           }
         }
       }}
@@ -133,6 +146,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
           e.currentTarget.blur()
         } else if (e.key === 'Escape') {
           e.preventDefault()
+          e.stopPropagation()
           revertingRef.current = true
           const original = preEditValueRef.current
           setDraft(String(original))
@@ -151,11 +165,11 @@ export const NumericInput: React.FC<NumericInputProps> = ({
           onCommit(next)
         }
       }}
-      className={
+      className={`${
         prefix || suffix
           ? `${className} ${prefix ? 'pl-7' : ''} ${suffixPaddingClass}`
           : className
-      }
+      }${isDraftAboveMax ? ' border-[#B45309] ring-1 ring-[#B45309]/40' : ''}`}
     />
   )
 

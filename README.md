@@ -5,6 +5,8 @@ An open-source, 100% client-side **home solar & battery sizing, tariff simulatio
 **Live App:** https://evansneath.github.io/free-the-sun/  
 **Docs:** [Changelog](./CHANGELOG.md) · [Roadmap / TODO](./TODO.md) · [License (AGPL-3.0)](./LICENSE) · [Attribution Notice](./NOTICE)
 
+![Free The Sun simulated 24-hour solar generation, household load, utility tariff window, and battery charge/discharge chart](./docs/screenshots/simulated-day.png)
+
 ---
 
 ## Overview

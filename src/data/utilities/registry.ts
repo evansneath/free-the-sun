@@ -1,8 +1,11 @@
 import type { NetMeteringRule, RatePeriod, RatePlan, UtilityProvider } from '../../types/models'
 import { ALL_US_UTILITY_PROVIDERS } from './index'
 
-const STORAGE_KEY = 'free-the-sun:utility-providers:v6'
-const LEGACY_V5_STORAGE_KEY = 'free-the-sun:utility-providers:v5'
+const STORAGE_KEY = 'free-the-sun:utility-providers:v7'
+const LEGACY_STORAGE_KEYS = [
+  'free-the-sun:utility-providers:v6',
+  'free-the-sun:utility-providers:v5',
+]
 
 /**
  * Default utility catalog covering all 50 US states + District of Columbia
@@ -57,6 +60,14 @@ function isValidRatePlan(raw: unknown): raw is RatePlan {
         }
       }
     }
+    if (period.months !== undefined) {
+      if (
+        !Array.isArray(period.months) ||
+        period.months.some((m) => typeof m !== 'number' || !Number.isInteger(m) || m < 0 || m > 11)
+      ) {
+        return false
+      }
+    }
     if (period.windows !== undefined) {
       if (!Array.isArray(period.windows)) return false
       for (const w of period.windows) {
@@ -89,6 +100,36 @@ function isValidRatePlan(raw: unknown): raw is RatePlan {
       dc.startHour >= dc.endHour
     ) {
       return false
+    }
+    if (dc.seasonalOverrides !== undefined) {
+      if (!Array.isArray(dc.seasonalOverrides)) return false
+      for (const ov of dc.seasonalOverrides) {
+        if (
+          !isObj(ov) ||
+          !Array.isArray(ov.months) ||
+          ov.months.length === 0 ||
+          ov.months.some((m) => typeof m !== 'number' || !Number.isInteger(m) || m < 0 || m > 11) ||
+          !isFiniteNonNeg(ov.ratePerKw)
+        ) {
+          return false
+        }
+        if (ov.windows !== undefined) {
+          if (!Array.isArray(ov.windows)) return false
+          for (const w of ov.windows) {
+            if (
+              !isObj(w) ||
+              !Array.isArray(w.daysOfWeek) ||
+              typeof w.startHour !== 'number' ||
+              typeof w.endHour !== 'number' ||
+              w.startHour < 0 ||
+              w.endHour > 24 ||
+              w.startHour >= w.endHour
+            ) {
+              return false
+            }
+          }
+        }
+      }
     }
   }
   const nm = raw.netMetering
@@ -140,10 +181,11 @@ export function loadUtilityProviders(): UtilityProvider[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) {
-      // Seamlessly carry forward any user-added custom utilities from v5 when upgrading to the 50-state v6 catalog
+      // Seamlessly carry forward any user-added custom utilities from v6/v5 when upgrading to the v7 catalog
       const defaults = structuredClone(DEFAULT_UTILITY_PROVIDERS)
-      const legacyRaw = window.localStorage.getItem(LEGACY_V5_STORAGE_KEY)
-      if (legacyRaw) {
+      for (const legacyKey of LEGACY_STORAGE_KEYS) {
+        const legacyRaw = window.localStorage.getItem(legacyKey)
+        if (!legacyRaw) continue
         const legacyValid = validateUtilityProviderCatalog(JSON.parse(legacyRaw))
         if (legacyValid) {
           const defaultIds = new Set(defaults.map((p) => p.id))
@@ -151,6 +193,7 @@ export function loadUtilityProviders(): UtilityProvider[] {
           if (userCustom.length > 0) {
             return [...userCustom, ...defaults]
           }
+          break
         }
       }
       return defaults

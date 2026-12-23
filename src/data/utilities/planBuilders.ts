@@ -3,6 +3,8 @@ import type {
   NetMeteringRule,
   RatePeriod,
   RatePlan,
+  SeasonalDemandOverride,
+  TimeWindow,
   UsageBlockTier,
 } from '../../types/models'
 
@@ -170,6 +172,7 @@ export interface StandardPlanOptions {
   demandDays?: number[]
   demandAllHours?: boolean
   demandIntervalMinutes?: number
+  demandSeasonalOverrides?: SeasonalDemandOverride[]
   holidayOffPeak?: boolean
   buyback?: number
   trueUpMonth?: number
@@ -185,9 +188,11 @@ export interface SeasonalStandardPlanOptions {
   base: number
   summerMonths: number[]
   summerRate: number
+  summerLabel?: string
   summerUsageTiers?: UsageBlockTier[]
   summerExportRate?: number
   winterRate: number
+  winterLabel?: string
   winterUsageTiers?: UsageBlockTier[]
   winterExportRate?: number
   netMeteringMode?: NetMeteringRule['mode']
@@ -198,6 +203,7 @@ export interface SeasonalStandardPlanOptions {
   demandDays?: number[]
   demandAllHours?: boolean
   demandIntervalMinutes?: number
+  demandSeasonalOverrides?: SeasonalDemandOverride[]
   holidayOffPeak?: boolean
   buyback?: number
   trueUpMonth?: number
@@ -223,6 +229,7 @@ export interface TouPlanOptions {
   demandDays?: number[]
   demandAllHours?: boolean
   demandIntervalMinutes?: number
+  demandSeasonalOverrides?: SeasonalDemandOverride[]
   holidayOffPeak?: boolean
   separateBanks?: boolean
   netMeteringMode?: RatePlan['netMetering']['mode']
@@ -258,6 +265,7 @@ export interface SeasonalTouPlanOptions {
   demandDays?: number[]
   demandAllHours?: boolean
   demandIntervalMinutes?: number
+  demandSeasonalOverrides?: SeasonalDemandOverride[]
   holidayOffPeak?: boolean
   separateBanks?: boolean
   netMeteringMode?: RatePlan['netMetering']['mode']
@@ -269,13 +277,52 @@ export interface SeasonalTouPlanOptions {
   netMeteringDescription?: string
 }
 
+export interface MultiPeriodPlanOptions {
+  id: string
+  code: string
+  name: string
+  base: number
+  periods: RatePeriod[]
+  demandRate?: number
+  demandStart?: number
+  demandEnd?: number
+  demandDays?: number[]
+  demandAllHours?: boolean
+  demandIntervalMinutes?: number
+  demandSeasonalOverrides?: SeasonalDemandOverride[]
+  holidayOffPeak?: boolean
+  separateBanks?: boolean
+  netMeteringMode?: RatePlan['netMetering']['mode']
+  nonBypassableChargePerKwh?: number
+  buyback?: number
+  trueUpMonth?: number
+  isDefault?: boolean
+  summary: string
+  netMeteringDescription?: string
+}
+
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+const MONTH_SHORT_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
 
 function formatDaysShort(days: number[]): string {
   const uniq = Array.from(new Set(days)).sort((a, b) => a - b)
   if (uniq.length === 7) return 'daily'
   if (uniq.length === 5 && uniq[0] === 1 && uniq[4] === 5) return 'M–F'
   if (uniq.length === 6 && uniq[0] === 1 && uniq[5] === 6) return 'M–Sat'
+  if (uniq.length === 2 && uniq[0] === 0 && uniq[1] === 6) return 'Sat–Sun'
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   return uniq.map((d) => names[d] ?? '').filter(Boolean).join('/')
 }
@@ -289,10 +336,82 @@ function formatHourShort(hour: number): string {
 }
 
 /**
+ * Formats a month index array (0=Jan..11=Dec) into a concise human-readable range,
+ * handling winter year-wrap ranges cleanly (e.g. [0,1,2,3,4,9,10,11] -> "Oct–May").
+ */
+export function formatMonthsShort(months?: number[]): string {
+  if (!months || months.length === 0 || months.length >= 12) return 'All year'
+  const set = new Set(months.filter((m) => m >= 0 && m <= 11))
+  if (set.size === 0 || set.size === 12) return 'All year'
+
+  // Find a non-member month to start scanning after so wrap-around winter ranges stay contiguous
+  let startFrom = 0
+  for (let m = 0; m < 12; m++) {
+    if (!set.has(m)) {
+      startFrom = (m + 1) % 12
+      break
+    }
+  }
+
+  const runs: Array<[number, number]> = []
+  let i = 0
+  while (i < 12) {
+    const m = (startFrom + i) % 12
+    if (set.has(m)) {
+      const runStart = m
+      let runEnd = m
+      while (i + 1 < 12 && set.has((startFrom + i + 1) % 12)) {
+        i++
+        runEnd = (startFrom + i) % 12
+      }
+      runs.push([runStart, runEnd])
+    }
+    i++
+  }
+
+  return runs
+    .map(([a, b]) => (a === b ? MONTH_SHORT_NAMES[a] : `${MONTH_SHORT_NAMES[a]}–${MONTH_SHORT_NAMES[b]}`))
+    .join(', ')
+}
+
+/**
+ * Formats a RatePeriod's time windows into a compact schedule label
+ * (e.g., "4–9 PM M–F", "5–9 AM & 5–9 PM M–F", "All other hrs").
+ */
+export function formatTimeWindowsShort(windows?: TimeWindow[]): string {
+  if (!windows || windows.length === 0) return 'All other hrs'
+  const groups: Array<{ daysKey: string; daysLabel: string; ranges: string[] }> = []
+  for (const w of windows) {
+    const daysLabel = formatDaysShort(w.daysOfWeek)
+    const range =
+      w.startHour === 0 && w.endHour === 24
+        ? 'All day'
+        : `${formatHourShort(w.startHour)}–${formatHourShort(w.endHour)}`
+    const existing = groups.find((g) => g.daysKey === daysLabel)
+    if (existing) existing.ranges.push(range)
+    else groups.push({ daysKey: daysLabel, daysLabel, ranges: [range] })
+  }
+  return groups
+    .map((g) => {
+      const times = g.ranges.join(' & ')
+      if (times === 'All day') return g.daysLabel === 'daily' ? '24/7' : `All day ${g.daysLabel}`
+      return g.daysLabel === 'daily' ? `${times} daily` : `${times} ${g.daysLabel}`
+    })
+    .join('; ')
+}
+
+/**
  * Formats a concise, human-readable demand charge window label that distinguishes
- * true 24/7 anytime demand from weekday-only all-hours demand and evening peak windows.
+ * true 24/7 anytime demand, weekday-only all-hours demand, evening peak windows,
+ * and seasonal split demand windows.
  */
 export function formatDemandWindowLabel(dc: DemandChargeRule): string {
+  const seasonalWithWindows = dc.seasonalOverrides?.filter((o) => o.windows && o.windows.length > 0)
+  if (seasonalWithWindows && seasonalWithWindows.length > 0) {
+    return seasonalWithWindows
+      .map((o) => `${o.label ?? formatMonthsShort(o.months)}: ${formatTimeWindowsShort(o.windows)}`)
+      .join(' · ')
+  }
   const isAllDay = dc.startHour === 0 && dc.endHour === 24
   const daysLabel = formatDaysShort(dc.daysOfWeek)
   if (isAllDay) {
@@ -302,6 +421,18 @@ export function formatDemandWindowLabel(dc: DemandChargeRule): string {
   return daysLabel === 'daily' ? `${timeRange} daily` : `${timeRange} ${daysLabel}`
 }
 
+/**
+ * Formats a demand charge's $/kW rate summary, including seasonal summer/winter rates when defined.
+ */
+export function formatDemandRateSummary(dc: DemandChargeRule): string {
+  if (dc.seasonalOverrides && dc.seasonalOverrides.length > 0) {
+    return dc.seasonalOverrides
+      .map((o) => `$${o.ratePerKw.toFixed(2)}/kW (${o.label ?? formatMonthsShort(o.months)})`)
+      .join(' · ')
+  }
+  return `$${dc.ratePerKw.toFixed(2)}/kW`
+}
+
 function buildDemandCharge(opts: {
   demandRate?: number
   demandStart?: number
@@ -309,11 +440,14 @@ function buildDemandCharge(opts: {
   demandDays?: number[]
   demandAllHours?: boolean
   demandIntervalMinutes?: number
+  demandSeasonalOverrides?: SeasonalDemandOverride[]
   defaultStart: number
   defaultEnd: number
   windowedLabel: string
 }): DemandChargeRule | undefined {
-  if (!opts.demandRate) return undefined
+  if (!opts.demandRate && (!opts.demandSeasonalOverrides || opts.demandSeasonalOverrides.length === 0)) {
+    return undefined
+  }
   const daysOfWeek = opts.demandDays ?? ALL_DAYS
   const isAllHours = Boolean(opts.demandAllHours)
   const startHour = isAllHours ? 0 : (opts.demandStart ?? opts.defaultStart)
@@ -321,6 +455,7 @@ function buildDemandCharge(opts: {
   const intervalMinutes = opts.demandIntervalMinutes ?? (isAllHours ? 15 : 60)
   const daysLabel = formatDaysShort(daysOfWeek)
   const intervalText = intervalMinutes === 60 ? '1-hour' : `${intervalMinutes}-minute`
+  const baseRate = opts.demandRate ?? opts.demandSeasonalOverrides![0].ratePerKw
 
   return {
     label: isAllHours
@@ -328,11 +463,12 @@ function buildDemandCharge(opts: {
         ? 'Peak Demand Charge (24/7)'
         : `Peak Demand Charge (${daysLabel})`
       : opts.windowedLabel,
-    ratePerKw: opts.demandRate,
+    ratePerKw: baseRate,
     daysOfWeek,
     startHour,
     endHour,
     intervalMinutes,
+    seasonalOverrides: opts.demandSeasonalOverrides,
     description: isAllHours
       ? `Monthly demand charge billed on the highest ${intervalText} kW peak (${daysLabel === 'daily' ? 'any time of day' : `all hours ${daysLabel}`}) during the billing cycle.`
       : `Monthly demand charge billed on the single highest ${intervalText} kW draw between ${formatHourShort(startHour)} and ${formatHourShort(endHour)} (${daysLabel}).`,
@@ -415,6 +551,7 @@ export function makeStandardPlan(opts: StandardPlanOptions): RatePlan {
       demandDays: opts.demandDays,
       demandAllHours: opts.demandAllHours,
       demandIntervalMinutes: opts.demandIntervalMinutes,
+      demandSeasonalOverrides: opts.demandSeasonalOverrides,
       defaultStart: 16,
       defaultEnd: 21,
       windowedLabel: 'Peak Power Demand Charge',
@@ -458,7 +595,7 @@ export function makeSeasonalStandardPlan(opts: SeasonalStandardPlanOptions): Rat
     periods: [
       {
         id: `${opts.id}-summer`,
-        name: 'Summer All Hours',
+        name: opts.summerLabel ?? 'Summer All Hours',
         tier: 'flat',
         energyRatePerKwh: summerBaseRate,
         exportRatePerKwh: opts.summerExportRate,
@@ -468,7 +605,7 @@ export function makeSeasonalStandardPlan(opts: SeasonalStandardPlanOptions): Rat
       },
       {
         id: `${opts.id}-winter`,
-        name: 'Winter All Hours',
+        name: opts.winterLabel ?? 'Winter All Hours',
         tier: 'flat',
         energyRatePerKwh: winterBaseRate,
         exportRatePerKwh: opts.winterExportRate,
@@ -484,6 +621,7 @@ export function makeSeasonalStandardPlan(opts: SeasonalStandardPlanOptions): Rat
       demandDays: opts.demandDays,
       demandAllHours: opts.demandAllHours,
       demandIntervalMinutes: opts.demandIntervalMinutes,
+      demandSeasonalOverrides: opts.demandSeasonalOverrides,
       defaultStart: 16,
       defaultEnd: 21,
       windowedLabel: 'Peak Power Demand Charge',
@@ -549,6 +687,7 @@ export function makeTouPlan(opts: TouPlanOptions): RatePlan {
       demandDays: opts.demandDays,
       demandAllHours: opts.demandAllHours,
       demandIntervalMinutes: opts.demandIntervalMinutes,
+      demandSeasonalOverrides: opts.demandSeasonalOverrides,
       defaultStart: 16,
       defaultEnd: 20,
       windowedLabel: 'On-Peak Demand Charge',
@@ -657,6 +796,7 @@ export function makeSeasonalTouPlan(opts: SeasonalTouPlanOptions): RatePlan {
       demandDays: opts.demandDays,
       demandAllHours: opts.demandAllHours,
       demandIntervalMinutes: opts.demandIntervalMinutes,
+      demandSeasonalOverrides: opts.demandSeasonalOverrides,
       defaultStart: 16,
       defaultEnd: 20,
       windowedLabel: 'On-Peak Demand Charge',
@@ -667,6 +807,50 @@ export function makeSeasonalTouPlan(opts: SeasonalTouPlanOptions): RatePlan {
       trueUpMonth: opts.trueUpMonth,
       nonBypassableChargePerKwh: opts.nonBypassableChargePerKwh,
       onPeakExportRate: opts.summerOnPeakExportRate,
+      separateBanks: opts.separateBanks,
+      customDescription: opts.netMeteringDescription,
+    }),
+  }
+}
+
+/**
+ * Helper to construct multi-period or 3-season residential rate plans
+ * (e.g. 3-tier On-Peak / Mid-Peak / Super Off-Peak schedules, or Summer / Shoulder / Winter plans)
+ * with optional seasonal demand charges and net billing rules.
+ */
+export function makeMultiPeriodPlan(opts: MultiPeriodPlanOptions): RatePlan {
+  const netMeteringMode =
+    opts.netMeteringMode ?? (opts.separateBanks ? 'separate-tou-banks' : 'dollar-bank')
+  const firstPeakExport = opts.periods.find((p) => p.tier === 'on-peak')?.exportRatePerKwh
+
+  return {
+    id: opts.id,
+    code: opts.code,
+    name: opts.name,
+    summary: opts.summary,
+    effectiveDate: '2026-01-01',
+    monthlyBaseChargeUsd: opts.base,
+    holidayOffPeak: opts.holidayOffPeak,
+    isDefault: opts.isDefault,
+    periods: opts.periods,
+    demandCharge: buildDemandCharge({
+      demandRate: opts.demandRate,
+      demandStart: opts.demandStart,
+      demandEnd: opts.demandEnd,
+      demandDays: opts.demandDays,
+      demandAllHours: opts.demandAllHours,
+      demandIntervalMinutes: opts.demandIntervalMinutes,
+      demandSeasonalOverrides: opts.demandSeasonalOverrides,
+      defaultStart: 16,
+      defaultEnd: 20,
+      windowedLabel: 'On-Peak Demand Charge',
+    }),
+    netMetering: buildNetMeteringRule({
+      mode: netMeteringMode,
+      buyback: opts.buyback,
+      trueUpMonth: opts.trueUpMonth,
+      nonBypassableChargePerKwh: opts.nonBypassableChargePerKwh,
+      onPeakExportRate: firstPeakExport,
       separateBanks: opts.separateBanks,
       customDescription: opts.netMeteringDescription,
     }),

@@ -14,7 +14,7 @@ import type {
   SolarPanelSpec,
   UsageBlockTier,
 } from '../types/models'
-import { getMonthlyHourlyLoadKw } from './loadProfile'
+import { getMonthlyHourlyLoadKw, resolveBatteryBackupReserve } from './loadProfile'
 
 /**
  * 0-indexed day-of-year indices (in a 365-day calendar year) for the 6 standard US utility
@@ -158,13 +158,35 @@ export function getRatePeriodForHour(
   return fallback
 }
 
-export function isDemandWindowHour(plan: RatePlan, dayOfWeek: number, hour: number): boolean {
-  if (!plan.demandCharge) return false
-  return (
-    plan.demandCharge.daysOfWeek.includes(dayOfWeek) &&
-    hour >= plan.demandCharge.startHour &&
-    hour < plan.demandCharge.endHour
-  )
+/**
+ * Resolves the active monthly demand rate ($/kW) for a given month (0=Jan..11=Dec),
+ * applying any seasonal override (e.g. summer vs. winter demand rates) when present.
+ */
+export function getDemandRateForMonth(dc: NonNullable<RatePlan['demandCharge']>, month: number): number {
+  if (dc.seasonalOverrides && dc.seasonalOverrides.length > 0) {
+    const match = dc.seasonalOverrides.find((o) => o.months.includes(month))
+    if (match) return match.ratePerKw
+  }
+  return dc.ratePerKw
+}
+
+export function isDemandWindowHour(
+  plan: RatePlan,
+  dayOfWeek: number,
+  hour: number,
+  month?: number,
+): boolean {
+  const dc = plan.demandCharge
+  if (!dc) return false
+  if (month !== undefined && dc.seasonalOverrides && dc.seasonalOverrides.length > 0) {
+    const match = dc.seasonalOverrides.find((o) => o.months.includes(month))
+    if (match?.windows && match.windows.length > 0) {
+      return match.windows.some(
+        (w) => w.daysOfWeek.includes(dayOfWeek) && hour >= w.startHour && hour < w.endHour,
+      )
+    }
+  }
+  return dc.daysOfWeek.includes(dayOfWeek) && hour >= dc.startHour && hour < dc.endHour
 }
 
 // Reusable module-level typed scratch buffers for zero-GC-pressure inner daily simulation loops.
@@ -282,7 +304,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
   const demandFlags =
     precomputedDemandFlags ??
     Array.from({ length: 24 }, (_, h) =>
-      isOffGrid ? false : isDemandWindowHour(plan, dayOfWeek, h),
+      isOffGrid ? false : isDemandWindowHour(plan, dayOfWeek, h, month),
     )
 
   let hasDemandChargeToday = false
@@ -1148,7 +1170,7 @@ function saturdayDiffersFromSunday(plan: RatePlan, month: number): boolean {
     if (getRatePeriodForHour(plan, month, 6, h).id !== getRatePeriodForHour(plan, month, 0, h).id) {
       return true
     }
-    if (isDemandWindowHour(plan, 6, h) !== isDemandWindowHour(plan, 0, h)) {
+    if (isDemandWindowHour(plan, 6, h, month) !== isDemandWindowHour(plan, 0, h, month)) {
       return true
     }
   }
@@ -1204,10 +1226,17 @@ export function evaluateRatePlan(params: {
   const { monthlyHourlySolarKw, hourlySolarKw8760, weightedSnowLossPct } =
     buildAggregatedSolarMatrix(rankedPlanes, panelCount)
 
+  const totalBatteryCapacityKwh = batteryUnits * batterySpec.usableCapacityKwh
+  const resolvedBackupReserve = resolveBatteryBackupReserve({
+    householdProfile,
+    monthlyUsageKwh,
+    totalBatteryCapacityKwh,
+  })
+
   const effectiveReservePct = isOffGrid
-    ? Math.max(5, householdProfile.wantsBatteryBackup ? householdProfile.batteryReservePct : 10)
-    : householdProfile.wantsBatteryBackup
-      ? householdProfile.batteryReservePct
+    ? Math.max(5, resolvedBackupReserve.enabled ? resolvedBackupReserve.effectiveReservePct : 10)
+    : resolvedBackupReserve.enabled
+      ? resolvedBackupReserve.effectiveReservePct
       : 0
 
   const useContinuous365Day = Boolean(
@@ -1279,9 +1308,11 @@ export function evaluateRatePlan(params: {
         return arr
       }),
     )
-    const cachedDemandFlags: boolean[][][] = Array.from({ length: 12 }, () =>
+    const cachedDemandFlags: boolean[][][] = Array.from({ length: 12 }, (_, m) =>
       [0, 3, 6].map((dow) =>
-        isOffGrid ? falseFlags24 : Array.from({ length: 24 }, (_, h) => isDemandWindowHour(plan, dow, h)),
+        isOffGrid
+          ? falseFlags24
+          : Array.from({ length: 24 }, (_, h) => isDemandWindowHour(plan, dow, h, m)),
       ),
     )
 
@@ -1953,7 +1984,9 @@ export function evaluateRatePlan(params: {
     const sim = rawMonthSims[m]
     const baseChargeUsd = isOffGrid ? 0 : plan.monthlyBaseChargeUsd
     const demandChargeUsd =
-      !isOffGrid && plan.demandCharge ? sim.peakDemandKw * plan.demandCharge.ratePerKw : 0
+      !isOffGrid && plan.demandCharge
+        ? sim.peakDemandKw * getDemandRateForMonth(plan.demandCharge, m)
+        : 0
     let energyChargeUsd = 0
     let rolloverCreditAppliedUsd = 0
     let trueUpCreditUsd = 0

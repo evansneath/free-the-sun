@@ -2,7 +2,7 @@
  * Central app metadata & creator links.
  * Version is injected automatically at build time from `package.json` following Semantic Versioning (SemVer).
  */
-export const APP_VERSION = `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.9.0'}`
+export const APP_VERSION = `v${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.10.0'}`
 
 /**
  * Creator Tip Jar URL (e.g. Buy Me a Coffee, Ko-fi, GitHub Sponsors, PayPal, or Venmo link).

@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Evan Sneath. See LICENSE and NOTICE (Section 7 Additional Terms).
 
 import {
+  ArrowUp,
   Check,
   Coffee,
   Download,
   ExternalLink,
-  FolderOpen,
   Heart,
   Lock,
   Printer,
@@ -63,8 +63,10 @@ import type {
 } from './types/models'
 import {
   clearSessionFromLocalStorage,
+  loadCachePreference,
   loadSessionFromLocalStorage,
   parseSessionJson,
+  saveCachePreference,
   saveSessionToLocalStorage,
   serializeSession,
 } from './utils/sessionStorage'
@@ -126,7 +128,13 @@ function createSampleRoofAt(center: LatLng): RoofPlane[] {
 }
 
 export const App: React.FC = () => {
-  const initialSessionRef = useRef(loadSessionFromLocalStorage())
+  const initialCacheEnabledRef = useRef<boolean>(loadCachePreference())
+  const [cacheAcrossSessions, setCacheAcrossSessions] = useState<boolean>(
+    initialCacheEnabledRef.current,
+  )
+  const initialSessionRef = useRef(
+    initialCacheEnabledRef.current ? loadSessionFromLocalStorage() : null,
+  )
   const saved = initialSessionRef.current
 
   const [activeStepId, setActiveStepId] = useState<string>(STEPS[0].id)
@@ -256,7 +264,7 @@ export const App: React.FC = () => {
     ...BATTERY_CATALOG[0],
     ...(saved?.batterySpec ?? {}),
   }))
-  const [taxCreditPct, setTaxCreditPct] = useState<number>(() => saved?.taxCreditPct ?? 30)
+  const [taxCreditPct, setTaxCreditPct] = useState<number>(() => saved?.taxCreditPct ?? 0)
   const [solarFlatRebateUsd, setSolarFlatRebateUsd] = useState<number>(
     () => saved?.solarFlatRebateUsd ?? 0,
   )
@@ -303,16 +311,42 @@ export const App: React.FC = () => {
   const [showRateManager, setShowRateManager] = useState<boolean>(false)
   const [showEvManager, setShowEvManager] = useState<boolean>(false)
   const [showTipJar, setShowTipJar] = useState<boolean>(false)
-  const [showSessionModal, setShowSessionModal] = useState<boolean>(false)
-  const [confirmResetAll, setConfirmResetAll] = useState<boolean>(false)
+  const [confirmResetLocation, setConfirmResetLocation] = useState<'top' | 'bottom' | null>(null)
+
+  useEffect(() => {
+    if (!showTipJar) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) setShowTipJar(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showTipJar])
   const [sessionStatusMsg, setSessionStatusMsg] = useState<{
     kind: 'ok' | 'error'
     text: string
   } | null>(null)
   const importFileInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Auto-save current session locally in the browser (debounced, 100% client-side)
+  const handleToggleCacheAcrossSessions = useCallback((nextEnabled: boolean) => {
+    setCacheAcrossSessions(nextEnabled)
+    saveCachePreference(nextEnabled)
+    if (!nextEnabled) {
+      clearSessionFromLocalStorage()
+      setSessionStatusMsg({
+        kind: 'ok',
+        text: 'Session caching disabled and local browser cache cleared.',
+      })
+    } else {
+      setSessionStatusMsg({
+        kind: 'ok',
+        text: 'Session caching enabled — inputs will auto-save locally in your browser.',
+      })
+    }
+  }, [])
+
+  // Auto-save current session locally in the browser when caching is enabled (debounced, 100% client-side)
   useEffect(() => {
+    if (!cacheAcrossSessions) return
     const timer = window.setTimeout(() => {
       saveSessionToLocalStorage({
         location,
@@ -342,6 +376,7 @@ export const App: React.FC = () => {
     }, 250)
     return () => window.clearTimeout(timer)
   }, [
+    cacheAcrossSessions,
     location,
     addressLabel,
     elevationM,
@@ -696,7 +731,7 @@ export const App: React.FC = () => {
         setOverridePanelCount(parsed.overridePanelCount)
         setOverrideBatteryUnits(parsed.overrideBatteryUnits)
         setOverrideRatePlanId(parsed.overrideRatePlanId)
-        setConfirmResetAll(false)
+        setConfirmResetLocation(null)
         setSessionStatusMsg({
           kind: 'ok',
           text: `Imported "${file.name}" (${parsed.planes.length} roof plane${parsed.planes.length === 1 ? '' : 's'}).`,
@@ -731,7 +766,7 @@ export const App: React.FC = () => {
     setCustomClimate(null)
     setPanelSpec({ ...SOLAR_PANEL_PRESETS[0] })
     setBatterySpec({ ...BATTERY_CATALOG[0] })
-    setTaxCreditPct(30)
+    setTaxCreditPct(0)
     setSolarFlatRebateUsd(0)
     setBatteryFlatRebateUsd(0)
     setAnnualBatteryVppCreditUsd(0)
@@ -740,8 +775,11 @@ export const App: React.FC = () => {
     setOverridePanelCount(null)
     setOverrideBatteryUnits(null)
     setOverrideRatePlanId(null)
-    setConfirmResetAll(false)
-    setSessionStatusMsg({ kind: 'ok', text: 'All inputs reset to defaults and browser storage cleared.' })
+    setConfirmResetLocation(null)
+    setSessionStatusMsg({
+      kind: 'ok',
+      text: 'All inputs reset to defaults and browser cache cleared.',
+    })
   }, [providers])
 
   const handlePrintSummary = useCallback(() => {
@@ -761,18 +799,18 @@ export const App: React.FC = () => {
     <div className="min-h-screen bg-[#F5F3EE] text-[#171917] print:hidden">
       {/* Sticky Top Navigation Rail */}
       <header className="sticky top-0 z-[1500] border-b border-[#D9D4C9] bg-[#F5F3EE]/95 backdrop-blur-xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-13 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-13 grid grid-cols-[auto_1fr] md:grid-cols-[1fr_auto_1fr] items-center gap-3">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="flex items-center gap-2 text-left cursor-pointer shrink-0"
+            className="flex items-center gap-2 text-left cursor-pointer justify-self-start shrink-0"
           >
             <span className="font-semibold text-base tracking-tight text-[#171917]">
               Free The Sun
             </span>
           </button>
 
-          <nav className="flex-1 flex items-center justify-center gap-0.5 min-w-0 overflow-x-auto">
+          <nav className="flex items-center justify-center gap-0.5 min-w-0 overflow-x-auto justify-self-end md:justify-self-center">
             {STEPS.map((step, idx) => {
               const active = step.id === activeStepId
               const locked = !hasRoofPlanes && idx >= 2
@@ -785,7 +823,7 @@ export const App: React.FC = () => {
                   onClick={() => {
                     if (!locked) snapToSection(step.id)
                   }}
-                  className={`px-2 py-1.5 rounded text-xs transition-colors whitespace-nowrap ${
+                  className={`px-1.5 sm:px-2 py-1.5 rounded text-xs transition-colors whitespace-nowrap ${
                     locked
                       ? 'text-[#868B84] opacity-50 cursor-not-allowed'
                       : active
@@ -800,19 +838,7 @@ export const App: React.FC = () => {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSessionStatusMsg(null)
-              setConfirmResetAll(false)
-              setShowSessionModal(true)
-            }}
-            title="Save, export, import, or reset your local browser project"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-[#D9D4C9] bg-white hover:bg-[#EAE6DD] text-[#171917] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer shrink-0"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-[#5A5F5A]" />
-            <span className="hidden sm:inline">Project</span>
-          </button>
+          <div className="hidden md:block" aria-hidden="true" />
         </div>
       </header>
 
@@ -876,6 +902,119 @@ export const App: React.FC = () => {
 
       {/* Serial, One-Step-At-A-Time Scroll Sections */}
       <main>
+        {/* TOP PROJECT & SESSION CONTROLS (BEFORE STEP 01) */}
+        <section
+          id="project-setup"
+          className="border-b border-[#D9D4C9] bg-[#FAF9F6] py-6 sm:py-8"
+        >
+          <div className="max-w-4xl mx-auto px-4 sm:px-6">
+            <div className="bg-white border border-[#D9D4C9] rounded-md p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div>
+                  <div className="text-xs font-mono-num uppercase tracking-wider text-[#C45514]">
+                    Project &amp; Session
+                  </div>
+                  <h2 className="text-base font-semibold text-[#171917] tracking-tight mt-0.5">
+                    Start Fresh, Resume, or Import a Saved Project
+                  </h2>
+                  <p className="text-xs text-[#5A5F5A] mt-0.5 leading-relaxed">
+                    Everything stays 100% inside your browser. Import a previous JSON project file,
+                    reset inputs back to defaults, or choose whether to cache details across visits.
+                  </p>
+                </div>
+
+                {/* Cross-Session Cache Toggle Slider */}
+                <div className="flex items-center gap-2.5 rounded border border-[#E2DDD2] bg-[#FAF9F6] px-3 py-2 shrink-0">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={cacheAcrossSessions}
+                    aria-label="Cache inputs across sessions"
+                    onClick={() => handleToggleCacheAcrossSessions(!cacheAcrossSessions)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C45514] ${
+                      cacheAcrossSessions ? 'bg-[#1B5E3A]' : 'bg-[#C8C3B8]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                        cacheAcrossSessions ? 'translate-x-4.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                  <div className="leading-tight">
+                    <div className="text-xs font-medium text-[#171917]">
+                      Cache inputs across sessions
+                    </div>
+                    <div className="text-[10px] font-mono-num text-[#5A5F5A]">
+                      {cacheAcrossSessions ? 'On · Auto-saved locally' : 'Off · Cleared on refresh'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => importFileInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#171917] hover:bg-[#2F3437] text-[#F5F3EE] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import from Project JSON
+                </button>
+
+                {confirmResetLocation !== 'top' ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetLocation('top')}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md border border-[#E5C5C5] bg-[#FDF7F7] hover:border-[#9F2323] text-[#9F2323] text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset All Inputs
+                  </button>
+                ) : (
+                  <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-md border border-[#F0C7C7] bg-[#FDF2F2]">
+                    <span className="text-xs text-[#9F2323] font-medium">Reset all inputs?</span>
+                    <button
+                      type="button"
+                      onClick={handleResetAllInputs}
+                      className="px-2.5 py-1 rounded bg-[#9F2323] hover:bg-[#7F1D1D] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Confirm Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetLocation(null)}
+                      className="px-2.5 py-1 rounded border border-[#D9D4C9] bg-white text-xs text-[#5A5F5A] hover:text-[#171917] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {sessionStatusMsg && (
+                <div
+                  className={`rounded-md px-3 py-2 text-xs border flex items-center justify-between gap-2 ${
+                    sessionStatusMsg.kind === 'ok'
+                      ? 'bg-[#EEF6F0] border-[#B6D6BF] text-[#1B5E3A]'
+                      : 'bg-[#FDF2F2] border-[#F0C7C7] text-[#9F2323]'
+                  }`}
+                >
+                  <span>{sessionStatusMsg.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSessionStatusMsg(null)}
+                    aria-label="Dismiss status message"
+                    className="opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
         {/* STEP 01: HOUSEHOLD QUESTIONNAIRE */}
         <section
           id="step-household"
@@ -899,6 +1038,7 @@ export const App: React.FC = () => {
               averageDailyKwh={averageDailyKwh}
               winterDailyKwh={(monthlyUsageKwh[0] ?? 900) / 31}
               summerDailyKwh={(monthlyUsageKwh[6] ?? 900) / 31}
+              monthlyUsageKwh={monthlyUsageKwh}
               batteryModuleKwh={batterySpec.usableCapacityKwh}
               climate={climate}
               onChange={setHouseholdProfile}
@@ -1211,8 +1351,10 @@ export const App: React.FC = () => {
             />
           </div>
         </section>
+          </>
+        )}
 
-        {/* END SECTION: SAVE, EXPORT & PDF SUMMARY */}
+        {/* END SECTION: SAVE, EXPORT, PDF REPORT & SESSION CACHE */}
         <section className="border-t border-[#D9D4C9] bg-white py-10 sm:py-12">
           <div className="max-w-5xl mx-auto px-4 sm:px-6">
             <div className="bg-[#FAF9F6] border border-[#D9D4C9] rounded-md p-5 sm:p-6 space-y-5">
@@ -1230,20 +1372,50 @@ export const App: React.FC = () => {
                     JSON project file.
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EEF6F0] border border-[#B6D6BF] text-[11px] font-mono-num text-[#1B5E3A] shrink-0">
-                  <Check className="w-3.5 h-3.5" />
-                  Auto-saved in browser
-                </span>
+
+                {/* Cross-Session Cache Toggle Slider (synced with top Project section) */}
+                <div className="flex items-center gap-2.5 rounded border border-[#E2DDD2] bg-white px-3 py-2 shrink-0">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={cacheAcrossSessions}
+                    aria-label="Cache inputs across sessions"
+                    onClick={() => handleToggleCacheAcrossSessions(!cacheAcrossSessions)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C45514] ${
+                      cacheAcrossSessions ? 'bg-[#1B5E3A]' : 'bg-[#C8C3B8]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                        cacheAcrossSessions ? 'translate-x-4.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                  <div className="leading-tight">
+                    <div className="text-xs font-medium text-[#171917]">
+                      Cache inputs across sessions
+                    </div>
+                    <div className="text-[10px] font-mono-num text-[#5A5F5A]">
+                      {cacheAcrossSessions ? 'On · Auto-saved locally' : 'Off · Cleared on refresh'}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
                   type="button"
+                  disabled={!hasRoofPlanes}
+                  title={!hasRoofPlanes ? 'Draw at least one roof plane in Step 02 first' : undefined}
                   onClick={handlePrintSummary}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-md bg-[#C45514] hover:bg-[#A8470F] text-white text-xs font-semibold transition-colors cursor-pointer"
+                  className={`inline-flex items-center justify-center gap-2 px-4 py-3 rounded-md text-xs font-semibold transition-colors ${
+                    hasRoofPlanes
+                      ? 'bg-[#C45514] hover:bg-[#A8470F] text-white cursor-pointer'
+                      : 'bg-[#D9D4C9] text-[#5A5F5A] cursor-not-allowed'
+                  }`}
                 >
                   <Printer className="w-4 h-4" />
-                  Generate / Save PDF Report
+                  Generate PDF Report
                 </button>
 
                 <button
@@ -1252,57 +1424,31 @@ export const App: React.FC = () => {
                   className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-md bg-[#171917] hover:bg-[#2F3437] text-[#F5F3EE] text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Export Project (.json)
+                  Export to Project JSON
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => importFileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-md border border-[#C8C3B8] bg-white hover:border-[#171917] text-[#171917] text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  <Upload className="w-4 h-4" />
-                  Import Project (.json)
-                </button>
-              </div>
-
-              {sessionStatusMsg && !showSessionModal && (
-                <div
-                  className={`rounded-md px-3 py-2 text-xs border ${
-                    sessionStatusMsg.kind === 'ok'
-                      ? 'bg-[#EEF6F0] border-[#B6D6BF] text-[#1B5E3A]'
-                      : 'bg-[#FDF2F2] border-[#F0C7C7] text-[#9F2323]'
-                  }`}
-                >
-                  {sessionStatusMsg.text}
-                </div>
-              )}
-
-              <div className="pt-3 border-t border-[#E6E2D8] flex flex-wrap items-center justify-between gap-3 text-xs">
-                <span className="text-[#5A5F5A]">
-                  100% client-side: exported files and PDFs are generated directly in your browser.
-                </span>
-                {!confirmResetAll ? (
+                {confirmResetLocation !== 'bottom' ? (
                   <button
                     type="button"
-                    onClick={() => setConfirmResetAll(true)}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9F2323] hover:underline cursor-pointer"
+                    onClick={() => setConfirmResetLocation('bottom')}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-md border border-[#E5C5C5] bg-white hover:border-[#9F2323] text-[#9F2323] text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Reset all inputs
+                    <RotateCcw className="w-4 h-4" />
+                    Reset All Inputs
                   </button>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-[#9F2323] font-medium">Reset everything?</span>
+                  <div className="flex items-center justify-center gap-2 px-3 py-2 rounded-md border border-[#F0C7C7] bg-[#FDF2F2]">
+                    <span className="text-xs text-[#9F2323] font-medium">Reset all?</span>
                     <button
                       type="button"
                       onClick={handleResetAllInputs}
                       className="px-2.5 py-1 rounded bg-[#9F2323] hover:bg-[#7F1D1D] text-white text-xs font-semibold cursor-pointer"
                     >
-                      Confirm Reset
+                      Confirm
                     </button>
                     <button
                       type="button"
-                      onClick={() => setConfirmResetAll(false)}
+                      onClick={() => setConfirmResetLocation(null)}
                       className="px-2.5 py-1 rounded border border-[#D9D4C9] bg-white text-xs text-[#5A5F5A] hover:text-[#171917] cursor-pointer"
                     >
                       Cancel
@@ -1310,11 +1456,55 @@ export const App: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {sessionStatusMsg && (
+                <div
+                  className={`rounded-md px-3 py-2 text-xs border flex items-center justify-between gap-2 ${
+                    sessionStatusMsg.kind === 'ok'
+                      ? 'bg-[#EEF6F0] border-[#B6D6BF] text-[#1B5E3A]'
+                      : 'bg-[#FDF2F2] border-[#F0C7C7] text-[#9F2323]'
+                  }`}
+                >
+                  <span>{sessionStatusMsg.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSessionStatusMsg(null)}
+                    aria-label="Dismiss status message"
+                    className="opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-[#E6E2D8] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#5A5F5A]">
+                  <span>
+                    100% client-side: exported files and PDFs are generated directly in your browser.
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono-num">
+                    {cacheAcrossSessions ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#1B5E3A]" />
+                        Local browser cache active
+                      </>
+                    ) : (
+                      'Local browser cache off'
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#C8C3B8] bg-white hover:border-[#171917] text-[#171917] text-xs font-medium transition-colors cursor-pointer shrink-0"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                  Back to Top
+                </button>
+              </div>
             </div>
           </div>
         </section>
-          </>
-        )}
       </main>
 
       <input
@@ -1482,143 +1672,6 @@ export const App: React.FC = () => {
                 className="px-3 py-1 rounded border border-[#D9D4C9] hover:bg-[#F5F3EE] text-[#171917] font-medium cursor-pointer"
               >
                 Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {showSessionModal && (
-        <div
-          className="fixed inset-0 z-[2000] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
-          onClick={() => setShowSessionModal(false)}
-        >
-          <div
-            className="bg-white border border-[#D9D4C9] rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-full bg-[#F5F3EE] border border-[#D9D4C9] flex items-center justify-center shrink-0">
-                  <FolderOpen className="w-4 h-4 text-[#171917]" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-[#171917]">
-                    Local Browser Project
-                  </h3>
-                  <p className="text-[11px] font-mono-num text-[#1B5E3A] flex items-center gap-1">
-                    <Check className="w-3 h-3" />
-                    Auto-saved locally · Never leaves your browser
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSessionModal(false)}
-                aria-label="Close Project modal"
-                className="p-1 rounded text-[#5A5F5A] hover:text-[#171917] hover:bg-[#F5F3EE] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-[#5A5F5A] leading-relaxed">
-              Your drawn roof planes, household profile, equipment specs, incentives, and simulation
-              settings are automatically persisted in your browser&apos;s{' '}
-              <code className="font-mono-num text-[11px]">localStorage</code>. Export a JSON backup
-              to share across devices or save multiple scenarios.
-            </p>
-
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                disabled={!hasRoofPlanes}
-                title={!hasRoofPlanes ? 'Draw at least one roof plane in Step 02 first' : undefined}
-                onClick={() => {
-                  if (!hasRoofPlanes) return
-                  setShowSessionModal(false)
-                  window.setTimeout(handlePrintSummary, 50)
-                }}
-                className={`w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors ${
-                  hasRoofPlanes
-                    ? 'bg-[#C45514] hover:bg-[#A8470F] text-white cursor-pointer'
-                    : 'bg-[#D9D4C9] text-[#5A5F5A] cursor-not-allowed'
-                }`}
-              >
-                <Printer className="w-3.5 h-3.5" />
-                {hasRoofPlanes
-                  ? 'Generate / Save PDF Report'
-                  : 'Draw a Roof Plane to Generate PDF'}
-              </button>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleExportSessionJson}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#171917] hover:bg-[#2F3437] text-[#F5F3EE] text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Export JSON
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => importFileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-[#C8C3B8] bg-[#FAF9F6] hover:border-[#171917] text-[#171917] text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Import JSON
-                </button>
-              </div>
-            </div>
-
-            {sessionStatusMsg && (
-              <div
-                className={`rounded-lg px-3 py-2 text-xs border ${
-                  sessionStatusMsg.kind === 'ok'
-                    ? 'bg-[#EEF6F0] border-[#B6D6BF] text-[#1B5E3A]'
-                    : 'bg-[#FDF2F2] border-[#F0C7C7] text-[#9F2323]'
-                }`}
-              >
-                {sessionStatusMsg.text}
-              </div>
-            )}
-
-            <div className="pt-3 border-t border-[#E6E2D8] flex items-center justify-between gap-2">
-              {!confirmResetAll ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmResetAll(true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9F2323] hover:underline cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Reset all inputs
-                </button>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[#9F2323] font-medium">Reset everything?</span>
-                  <button
-                    type="button"
-                    onClick={handleResetAllInputs}
-                    className="px-2.5 py-1 rounded bg-[#9F2323] hover:bg-[#7F1D1D] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Confirm Reset
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResetAll(false)}
-                    className="px-2 py-1 rounded border border-[#D9D4C9] text-xs text-[#5A5F5A] hover:text-[#171917] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setShowSessionModal(false)}
-                className="px-3 py-1 rounded border border-[#D9D4C9] hover:bg-[#F5F3EE] text-xs text-[#171917] font-medium cursor-pointer"
-              >
-                Done
               </button>
             </div>
           </div>

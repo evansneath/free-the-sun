@@ -1,5 +1,6 @@
 import { DAYS_IN_MONTH } from '../data/climate'
 import type {
+  BatteryBackupBufferMode,
   EvChargingSchedule,
   EvVehicleClass,
   EvVehicleProfile,
@@ -273,18 +274,18 @@ export function buildHourlyEvChargingKw(
 }
 
 export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
-  homeSizeSqFt: 2200,
+  homeSizeSqFt: 2000,
   householdSize: 3,
-  occupancy: 'work-from-home',
+  occupancy: 'away-daytime',
   heating: 'gas-propane',
   heatingUnits: 1,
   cooling: 'central-ac',
   coolingUnits: 1,
-  waterHeater: 'electric-tank',
+  waterHeater: 'gas-propane',
   waterHeaterUnits: 1,
-  evCount: 1,
-  evCharging: 'overnight',
-  electricCookingEvening: true,
+  evCount: 0,
+  evCharging: 'none',
+  electricCookingEvening: false,
   hasHotTubOrSpa: false,
   hasSauna: false,
   hasSteamShower: false,
@@ -292,8 +293,158 @@ export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   wholeHouseHumidifier: 'none',
   hasWholeHouseDehumidifier: false,
   shiftsFlexibleAppliances: false,
-  wantsBatteryBackup: true,
+  wantsBatteryBackup: false,
+  batteryBackupMode: 'hours',
+  batteryBackupHours: 8,
+  batteryBackupKwh: 5,
   batteryReservePct: 20,
+}
+
+/**
+ * Estimates the household's average essential ("load-shed") power draw (kW) during a grid outage.
+ * Strips out discretionary heavy loads (EV charging, hot tub/spa, sauna, steam shower, steam humidifier)
+ * and scales remaining household usage by a realistic 55% essential-circuits load-shed factor,
+ * with small allowances for critical electric well pumps and minimal freeze-protection heating.
+ */
+export function estimateEssentialBackupLoadKw(
+  profile: HouseholdProfile,
+  monthlyUsageKwh?: number[],
+): number {
+  const annualKwh =
+    monthlyUsageKwh && monthlyUsageKwh.length === 12
+      ? monthlyUsageKwh.reduce((s, v) => s + Math.max(0, v), 0)
+      : Math.max(3650, (profile.homeSizeSqFt / 2000) * 9500)
+  const avgDailyKwh = Math.max(2, annualKwh / 365)
+
+  // Subtract discretionary loads typically shed during a grid outage
+  const evVehicles = getEffectiveEvVehicles(profile)
+  let evDailyKwh = 0
+  for (const ev of evVehicles) {
+    evDailyKwh += computeEvEnergySummary(ev).avgDailyHomeKwh
+  }
+
+  let discretionaryDailyKwh = evDailyKwh
+  if (profile.hasHotTubOrSpa) discretionaryDailyKwh += 7.5
+  if (profile.hasSauna) discretionaryDailyKwh += 4.2
+  if (profile.hasSteamShower) discretionaryDailyKwh += 2.8
+  if (profile.wholeHouseHumidifier === 'steam') discretionaryDailyKwh += 3.0
+
+  const nonDiscretionaryDailyKwh = Math.max(
+    Math.min(avgDailyKwh, 6),
+    avgDailyKwh - discretionaryDailyKwh,
+  )
+
+  // Essential circuits (fridge/freezer, lights, Wi-Fi/electronics, furnace blower, light water/HVAC)
+  let essentialKw = (nonDiscretionaryDailyKwh * 0.55) / 24
+  if (profile.hasWellPump) essentialKw += 0.08
+  if (profile.heating === 'electric-heat-pump' || profile.heating === 'electric-resistance') {
+    essentialKw += 0.15
+  }
+
+  const maxSensibleKw = Math.max(0.3, avgDailyKwh / 24)
+  const clamped = Math.max(0.25, Math.min(maxSensibleKw, essentialKw))
+  return Math.round(clamped * 100) / 100
+}
+
+export interface ResolvedBatteryBackupReserve {
+  enabled: boolean
+  mode: BatteryBackupBufferMode
+  /** Estimated essential (load-shed) average household power during an outage (kW) */
+  essentialLoadKw: number
+  /** Target reserve energy requested by user (kWh), 0 when backup disabled */
+  targetReserveKwh: number
+  /** Effective reserve energy held in the installed battery bank (kWh), capped at 80% of bank capacity */
+  effectiveReserveKwh: number
+  /** Effective reserve percentage (0–80%) of total battery bank capacity */
+  effectiveReservePct: number
+  /** Estimated outage hours covered by `effectiveReserveKwh` at `essentialLoadKw` */
+  effectiveBackupHours: number
+  /** True when requested targetReserveKwh exceeds 80% of the active battery bank capacity */
+  exceedsBatteryCapacity: boolean
+  /** Human-readable summary (e.g. "8 hrs (~4.9 kWh)" or "5.0 kWh (~8.2 hrs)") */
+  summaryLabel: string
+}
+
+/**
+ * Resolves the homeowner's outage backup preference (load-shed hours, fixed kWh buffer, or
+ * legacy percentage fallback) into concrete kWh and battery-bank SoC reserve % values.
+ */
+export function resolveBatteryBackupReserve(params: {
+  householdProfile: HouseholdProfile
+  monthlyUsageKwh?: number[]
+  totalBatteryCapacityKwh: number
+}): ResolvedBatteryBackupReserve {
+  const { householdProfile, monthlyUsageKwh, totalBatteryCapacityKwh } = params
+  const essentialLoadKw = estimateEssentialBackupLoadKw(householdProfile, monthlyUsageKwh)
+  const capKwh = Math.max(0, totalBatteryCapacityKwh)
+  const mode: BatteryBackupBufferMode =
+    householdProfile.batteryBackupMode === 'kwh' ? 'kwh' : 'hours'
+
+  if (!householdProfile.wantsBatteryBackup) {
+    return {
+      enabled: false,
+      mode,
+      essentialLoadKw,
+      targetReserveKwh: 0,
+      effectiveReserveKwh: 0,
+      effectiveReservePct: 0,
+      effectiveBackupHours: 0,
+      exceedsBatteryCapacity: false,
+      summaryLabel: 'No backup reserve',
+    }
+  }
+
+  let targetReserveKwh: number
+  if (
+    householdProfile.batteryBackupMode === 'kwh' &&
+    typeof householdProfile.batteryBackupKwh === 'number' &&
+    Number.isFinite(householdProfile.batteryBackupKwh)
+  ) {
+    targetReserveKwh = Math.max(0, householdProfile.batteryBackupKwh)
+  } else if (
+    householdProfile.batteryBackupMode === 'hours' &&
+    typeof householdProfile.batteryBackupHours === 'number' &&
+    Number.isFinite(householdProfile.batteryBackupHours)
+  ) {
+    targetReserveKwh = Math.max(0, householdProfile.batteryBackupHours) * essentialLoadKw
+  } else {
+    // Legacy compatibility: profiles/tests that only set wantsBatteryBackup + batteryReservePct
+    const legacyPct = Math.max(0, Math.min(80, householdProfile.batteryReservePct ?? 20))
+    targetReserveKwh = (capKwh * legacyPct) / 100
+  }
+
+  const maxAllowedReserveKwh = capKwh * 0.8
+  const exceedsBatteryCapacity = capKwh > 0 ? targetReserveKwh > maxAllowedReserveKwh + 0.05 : targetReserveKwh > 0
+  const effectiveReserveKwh =
+    capKwh > 0 ? Math.min(targetReserveKwh, maxAllowedReserveKwh) : 0
+  const effectiveReservePct =
+    capKwh > 0 ? Math.round((effectiveReserveKwh / capKwh) * 1000) / 10 : 0
+  const effectiveBackupHours =
+    essentialLoadKw > 0 ? Math.round((effectiveReserveKwh / essentialLoadKw) * 10) / 10 : 0
+
+  const roundedTargetKwh = Math.round(targetReserveKwh * 10) / 10
+  let summaryLabel: string
+  if (householdProfile.batteryBackupMode === 'kwh') {
+    const hrsForTarget = essentialLoadKw > 0 ? Math.round((targetReserveKwh / essentialLoadKw) * 10) / 10 : 0
+    summaryLabel = `${roundedTargetKwh.toFixed(1)} kWh buffer (~${hrsForTarget} hrs load-shed)`
+  } else if (householdProfile.batteryBackupMode === 'hours') {
+    const hrs = Math.round((householdProfile.batteryBackupHours ?? 8) * 10) / 10
+    summaryLabel = `${hrs} hrs load-shed (~${roundedTargetKwh.toFixed(1)} kWh)`
+  } else {
+    summaryLabel = `${Math.round(effectiveReservePct)}% reserve (~${effectiveReserveKwh.toFixed(1)} kWh)`
+  }
+
+  return {
+    enabled: true,
+    mode,
+    essentialLoadKw,
+    targetReserveKwh: roundedTargetKwh,
+    effectiveReserveKwh: Math.round(effectiveReserveKwh * 10) / 10,
+    effectiveReservePct,
+    effectiveBackupHours,
+    exceedsBatteryCapacity,
+    summaryLabel,
+  }
 }
 
 export interface MonthlyUsageBreakdown {
@@ -319,7 +470,7 @@ export function estimateMonthlyUsageFromProfile(
   profile: HouseholdProfile,
   climate: MonthlyClimateData[],
 ): MonthlyUsageBreakdown {
-  const sizeFactor = Math.max(0.45, Math.min(4.5, profile.homeSizeSqFt / 2000))
+  const sizeFactor = Math.max(0.45, Math.min(50, profile.homeSizeSqFt / 2000))
   const occupants = Math.max(1, profile.householdSize)
   const heatUnits = Math.max(0, profile.heatingUnits)
   const coolUnits = profile.cooling === 'none' ? 0 : Math.max(0, profile.coolingUnits)

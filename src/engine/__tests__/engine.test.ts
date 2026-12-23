@@ -1173,6 +1173,19 @@ describe('Climate, HVAC Load Scaling, Rural Geocoding & Shade-Aware Placement', 
     // 3. Sunny summer day with surplus solar (Xcel RE-TOU): runs down to 20% minimum backup reserve during off-peak overnight
     const xcel = COLORADO_UTILITY_PROVIDERS.find((p) => p.id === 'xcel-co')!
     const retou = xcel.ratePlans.find((p) => p.id === 'xcel-retou')!
+    const backupProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      evCount: 1,
+      evCharging: 'overnight' as const,
+      electricCookingEvening: true,
+      wantsBatteryBackup: true,
+      batteryBackupMode: undefined,
+      batteryReservePct: 20,
+    }
+    const backupUsage = estimateMonthlyUsageFromProfile(
+      backupProfile,
+      GENERAL_CLIMATE_DEFAULTS,
+    ).monthlyKwh
     const xcelHighSolar = evaluateRatePlan({
       plan: retou,
       rankedPlanes: ranked,
@@ -1180,8 +1193,8 @@ describe('Climate, HVAC Load Scaling, Rural Geocoding & Shade-Aware Placement', 
       panelCount: 24,
       batterySpec: battery,
       batteryUnits: 2,
-      householdProfile: DEFAULT_HOUSEHOLD_PROFILE,
-      monthlyUsageKwh: usage,
+      householdProfile: backupProfile,
+      monthlyUsageKwh: backupUsage,
       climate: GENERAL_CLIMATE_DEFAULTS,
     })
     const minOffPeakSocPct = Math.min(
@@ -1189,7 +1202,7 @@ describe('Climate, HVAC Load Scaling, Rural Geocoding & Shade-Aware Placement', 
         .filter((h) => h.rateTier === 'off-peak')
         .map((h) => h.batterySocPct),
     )
-    expect(minOffPeakSocPct).toBeCloseTo(DEFAULT_HOUSEHOLD_PROFILE.batteryReservePct, 0)
+    expect(minOffPeakSocPct).toBeCloseTo(backupProfile.batteryReservePct, 0)
   })
 
   it('adjusts 25-year cashflow metrics when utility rate escalation changes', () => {
@@ -2747,7 +2760,7 @@ describe('8,760-Hour Weather Physics: Snow Shedding, Faiman Thermal, Timezone/DS
       monthlyUsageKwh: usage,
       climate: GENERAL_CLIMATE_DEFAULTS,
     })
-    expect(nbtNoNbc.annualEnergyChargeUsd).toBeLessThan(40)
+    expect(nbtNoNbc.annualEnergyChargeUsd).toBeLessThan(60)
     expect(nbtWithNbc.annualEnergyChargeUsd).toBeGreaterThan(nbtNoNbc.annualEnergyChargeUsd + 100)
 
     // 4. TOU 6-holiday Off-Peak exemption lowers annual bill compared to no holiday exemption

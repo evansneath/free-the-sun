@@ -1,6 +1,10 @@
 import React from 'react'
 import { APP_VERSION } from '../config/app'
-import { computeEvEnergySummary, getEffectiveEvVehicles } from '../engine/loadProfile'
+import {
+  computeEvEnergySummary,
+  getEffectiveEvVehicles,
+  resolveBatteryBackupReserve,
+} from '../engine/loadProfile'
 import {
   buildCashVsLoanFinancialAnalysis,
   DEFAULT_FINANCING_OPTIONS,
@@ -154,6 +158,14 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
   })
 
   const { solarOnlyOption, solarPlusBatteryOption } = recommendation
+  const resolvedBackupReserve = resolveBatteryBackupReserve({
+    householdProfile,
+    monthlyUsageKwh: activeEval.months.map((m) => m.homeLoadKwh),
+    totalBatteryCapacityKwh: activeEval.batteryCapacityKwh || batterySpec.usableCapacityKwh,
+  })
+  const backupSummaryText = resolvedBackupReserve.enabled
+    ? ` · Backup target: ${resolvedBackupReserve.summaryLabel}`
+    : ''
   const effectiveEvs = getEffectiveEvVehicles(householdProfile)
   const evFleetSummaryText =
     effectiveEvs.length > 0
@@ -430,7 +442,8 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
               : ''}
             . Home profile: {householdProfile.homeSizeSqFt.toLocaleString()} sq ft,{' '}
             {householdProfile.householdSize} occupants,{' '}
-            {Math.round(activeEval.annualLoadKwh).toLocaleString()} kWh/yr load{evFleetSummaryText}.
+            {Math.round(activeEval.annualLoadKwh).toLocaleString()} kWh/yr load{evFleetSummaryText}
+            {backupSummaryText}.
             {!isOffGrid && (
               <>
                 {' '}
@@ -579,7 +592,9 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
                 return (
                   <tr key={p.planeId}>
                     <td className="p-1.5 border border-[#D9D4C9] font-sans font-medium">{p.planeName}</td>
-                    <td className="p-1.5 border border-[#D9D4C9] text-right">{Math.round(p.slopedAreaM2)} m²</td>
+                    <td className="p-1.5 border border-[#D9D4C9] text-right">
+                      {Math.round(p.slopedAreaM2 * 10.7639).toLocaleString()} ft²
+                    </td>
                     <td className="p-1.5 border border-[#D9D4C9] text-right">
                       {p.tiltDeg.toFixed(1)}° / {Math.round(p.azimuthDeg)}°
                     </td>

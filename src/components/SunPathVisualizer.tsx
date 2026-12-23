@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react'
 import { azimuthToCardinal, generateSeasonalSunPaths } from '../engine/solar'
 import type { RoofPlane, RoofPlaneAnalysis } from '../types/models'
+import { GlossaryTerm } from './GlossaryTerm'
 
 interface SunPathVisualizerProps {
   latitudeDeg: number
@@ -76,7 +77,9 @@ export const SunPathVisualizer: React.FC<SunPathVisualizerProps> = ({
             Sun Path &amp; Roof Aspect Alignment ({latLabel})
           </h3>
           <p className="text-xs text-[#5A5F5A] mt-0.5">
-            Seasonal solar altitude &amp; azimuth arcs overlaid against each roof plane&apos;s surface normal and shade horizons.
+            Seasonal solar <GlossaryTerm id="sun-altitude">altitude</GlossaryTerm> &amp;{' '}
+            <GlossaryTerm id="azimuth">azimuth</GlossaryTerm> arcs overlaid against each roof
+            plane&apos;s surface normal and shade horizons.
           </p>
         </div>
         <div className="flex items-center gap-4 text-[11px] font-mono-num text-[#5A5F5A]">
@@ -224,9 +227,14 @@ export const SunPathVisualizer: React.FC<SunPathVisualizerProps> = ({
               <tr className="border-b border-[#E6E2D8] text-[11px] text-[#5A5F5A]">
                 <th className="py-1.5 pr-3 font-medium">Priority</th>
                 <th className="py-1.5 px-3 font-medium">Roof Plane</th>
-                <th className="py-1.5 px-3 font-medium">Aspect &amp; Tilt</th>
+                <th className="py-1.5 px-3 font-medium">
+                  <GlossaryTerm id="azimuth">Aspect</GlossaryTerm> &amp;{' '}
+                  <GlossaryTerm id="pitch">Tilt</GlossaryTerm>
+                </th>
                 <th className="py-1.5 px-3 font-medium text-right">Max Fit</th>
-                <th className="py-1.5 px-3 font-medium text-right">Specific Yield</th>
+                <th className="py-1.5 px-3 font-medium text-right">
+                  <GlossaryTerm id="specific-yield">Specific Yield</GlossaryTerm>
+                </th>
                 <th className="py-1.5 pl-3 font-medium text-right">Rating</th>
               </tr>
             </thead>

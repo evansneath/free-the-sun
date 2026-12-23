@@ -8,11 +8,14 @@ import {
   getEffectiveEvVehicles,
   getMonthlyHourlyLoadKw,
   inferEvScheduleFromStartHour,
+  resolveBatteryBackupReserve,
 } from '../engine/loadProfile'
 import { formatHourLabel } from '../engine/simulation'
+import { GlossaryTerm } from './GlossaryTerm'
 import { InfoTooltip } from './InfoTooltip'
 import { NumericInput } from './NumericInput'
 import type {
+  BatteryBackupBufferMode,
   CoolingType,
   EvChargingSchedule,
   HeatingType,
@@ -28,6 +31,7 @@ interface HouseholdQuestionnaireProps {
   averageDailyKwh: number
   winterDailyKwh?: number
   summerDailyKwh?: number
+  monthlyUsageKwh?: number[]
   batteryModuleKwh: number
   climate?: MonthlyClimateData[]
   onChange: (next: HouseholdProfile) => void
@@ -88,6 +92,7 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
   averageDailyKwh,
   winterDailyKwh,
   summerDailyKwh,
+  monthlyUsageKwh,
   batteryModuleKwh,
   climate,
   onChange,
@@ -95,6 +100,67 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
 }) => {
   const update = <K extends keyof HouseholdProfile>(key: K, value: HouseholdProfile[K]) => {
     onChange({ ...profile, [key]: value })
+  }
+
+  const backupReservePreview = useMemo(
+    () =>
+      resolveBatteryBackupReserve({
+        householdProfile: profile,
+        monthlyUsageKwh,
+        totalBatteryCapacityKwh: batteryModuleKwh,
+      }),
+    [profile, monthlyUsageKwh, batteryModuleKwh],
+  )
+
+  const activeBackupMode: BatteryBackupBufferMode =
+    profile.batteryBackupMode === 'kwh' ? 'kwh' : 'hours'
+  const activeBackupHours = profile.batteryBackupHours ?? 8
+  const activeBackupKwh = profile.batteryBackupKwh ?? 5
+
+  const handleToggleBatteryBackup = (enabled: boolean) => {
+    if (!enabled) {
+      onChange({ ...profile, wantsBatteryBackup: false })
+      return
+    }
+    const mode: BatteryBackupBufferMode =
+      profile.batteryBackupMode === 'kwh' ? 'kwh' : 'hours'
+    onChange({
+      ...profile,
+      wantsBatteryBackup: true,
+      batteryBackupMode: mode,
+      batteryBackupHours: profile.batteryBackupHours ?? 8,
+      batteryBackupKwh: profile.batteryBackupKwh ?? 5,
+    })
+  }
+
+  const handleSwitchBackupMode = (mode: BatteryBackupBufferMode) => {
+    if (mode === 'kwh') {
+      const convertedKwh = Math.max(
+        0.5,
+        Math.min(5000, Math.round(activeBackupHours * backupReservePreview.essentialLoadKw * 2) / 2),
+      )
+      onChange({
+        ...profile,
+        wantsBatteryBackup: true,
+        batteryBackupMode: 'kwh',
+        batteryBackupKwh: profile.batteryBackupMode === 'hours' ? convertedKwh : activeBackupKwh,
+      })
+    } else {
+      const convertedHours = Math.max(
+        1,
+        Math.min(
+          1000,
+          Math.round(activeBackupKwh / Math.max(0.25, backupReservePreview.essentialLoadKw)),
+        ),
+      )
+      onChange({
+        ...profile,
+        wantsBatteryBackup: true,
+        batteryBackupMode: 'hours',
+        batteryBackupHours:
+          profile.batteryBackupMode === 'kwh' ? convertedHours : activeBackupHours,
+      })
+    }
   }
 
   const effectiveEvs = useMemo(() => getEffectiveEvVehicles(profile), [profile])
@@ -196,19 +262,19 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
               <InfoTooltip
                 align="left"
                 label="How home size affects the estimate"
-                text="Scales baseline plug/lighting loads plus weather-driven space heating and cooling kWh relative to a 2,000 sq ft home (0.45×–4.5× range)."
+                text="Scales baseline plug/lighting loads plus weather-driven space heating and cooling kWh relative to a 2,000 sq ft home."
               />
             </div>
             <NumericInput
               id="home-size-sqft"
               value={profile.homeSizeSqFt}
               min={400}
-              max={15000}
+              max={100000}
               allowDecimal={false}
               roundDecimals={0}
               arrowStep={100}
               suffix="ft²"
-              placeholder="2200"
+              placeholder="2000"
               onCommit={(v) => update('homeSizeSqFt', v)}
               className="w-full rounded border border-[#C8C3B8] bg-[#FAF9F6] px-3 py-2 text-sm font-mono-num font-medium text-[#171917] focus:outline-none focus:border-[#171917]"
             />
@@ -261,8 +327,8 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
               onChange={(e) => update('occupancy', e.target.value as OccupancyPattern)}
               className="w-full rounded border border-[#C8C3B8] bg-[#FAF9F6] px-3 py-2 text-sm text-[#171917] focus:outline-none focus:border-[#171917]"
             >
-              <option value="work-from-home">Work from home</option>
               <option value="away-daytime">Away 9 AM – 5 PM</option>
+              <option value="work-from-home">Work from home</option>
               <option value="always-home">Home most of the day</option>
               <option value="evening-shift">Home daytime / out evenings</option>
             </select>
@@ -622,7 +688,7 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
           </div>
         </div>
 
-        {/* Row 4: Battery Outage Backup Security Prompt -> Conditional Reserve Slider */}
+        {/* Row 4: Battery Outage Backup Security Prompt -> Load-Shed Hours / Fixed kWh Buffer */}
         <div className="pt-5 border-t border-[#E6E2D8] space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -631,17 +697,28 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
                 <InfoTooltip
                   align="left"
                   label="How battery backup preference affects the estimate"
-                  text="When enabled, the auto-recommender prioritizes a Solar + Battery configuration and keeps dedicated reserve capacity for blackouts. When disabled, batteries are recommended only if daily bill savings beat solar-only."
+                  text="Off by default so the recommender minimizes breakeven cost (choosing Solar-Only unless a battery genuinely pays back faster, e.g. under NEM 3.0). Turn on to prioritize Solar + Battery and size a dedicated outage reserve buffer."
                 />
               </div>
               <p className="text-xs text-[#5A5F5A] mt-0.5">
-                Choose whether your battery should hold dedicated energy in reserve for grid outages, or be evaluated purely for daily bill optimization.
+                Off by default to minimize breakeven cost. Enable only if you want dedicated outage backup capacity reserved in a battery.
               </p>
             </div>
             <div className="inline-flex rounded border border-[#C8C3B8] bg-[#FAF9F6] p-0.5 shrink-0">
               <button
                 type="button"
-                onClick={() => update('wantsBatteryBackup', true)}
+                onClick={() => handleToggleBatteryBackup(false)}
+                className={`px-3.5 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
+                  !profile.wantsBatteryBackup
+                    ? 'bg-[#171917] text-[#F5F3EE]'
+                    : 'text-[#5A5F5A] hover:text-[#171917]'
+                }`}
+              >
+                No (minimize breakeven)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleBatteryBackup(true)}
                 className={`px-3.5 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
                   profile.wantsBatteryBackup
                     ? 'bg-[#171917] text-[#F5F3EE]'
@@ -650,54 +727,268 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
               >
                 Yes, include backup
               </button>
-              <button
-                type="button"
-                onClick={() => update('wantsBatteryBackup', false)}
-                className={`px-3.5 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
-                  !profile.wantsBatteryBackup
-                    ? 'bg-[#171917] text-[#F5F3EE]'
-                    : 'text-[#5A5F5A] hover:text-[#171917]'
-                }`}
-              >
-                No backup reserve
-              </button>
             </div>
           </div>
 
           {profile.wantsBatteryBackup && (
-            <div className="rounded border border-[#E2DDD2] bg-[#FAF9F6] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-1 text-xs font-semibold text-[#171917]">
-                  <span>
-                    Outage backup reserve:{' '}
-                    <span className="font-mono-num text-[#C45514]">
-                      {profile.batteryReservePct}%
-                    </span>
-                  </span>
-                  <InfoTooltip
-                    align="left"
-                    label="How outage backup reserve affects the estimate"
-                    text="Percentage of usable battery capacity held exclusively for grid outages. Higher reserves keep more emergency backup power available but leave less daily cycling capacity for TOU shifting and peak-demand shaving."
-                  />
+            <div className="rounded border border-[#E2DDD2] bg-[#FAF9F6] p-4 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-1 text-xs font-semibold text-[#171917]">
+                    <span>Outage backup reserve metric</span>
+                    <InfoTooltip
+                      align="left"
+                      label="How outage backup reserve affects sizing and simulation"
+                      text="Specify your blackout buffer as hours of load-shed essential home load (based on your calculated home draw without EV/luxury loads) or as a fixed kWh energy floor. The battery recommender scales modules as needed so your buffer fits alongside daily TOU cycling."
+                    />
+                  </div>
+                  <p className="text-xs text-[#5A5F5A] mt-0.5">
+                    Estimated <GlossaryTerm id="load-shed">load-shed essential load</GlossaryTerm>:{' '}
+                    <strong className="font-mono-num text-[#171917]">
+                      {backupReservePreview.essentialLoadKw.toFixed(2)} kW
+                    </strong>{' '}
+                    (critical circuits without EVs or luxury loads).
+                  </p>
                 </div>
-                <p className="text-xs text-[#5A5F5A] mt-0.5">
-                  Held exclusively for blackouts; remaining capacity cycles daily against utility rates.
-                </p>
+
+                <div className="inline-flex rounded border border-[#C8C3B8] bg-white p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchBackupMode('hours')}
+                    className={`px-3 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                      activeBackupMode === 'hours'
+                        ? 'bg-[#171917] text-[#F5F3EE]'
+                        : 'text-[#5A5F5A] hover:text-[#171917]'
+                    }`}
+                  >
+                    Load-shed hours
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchBackupMode('kwh')}
+                    className={`px-3 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                      activeBackupMode === 'kwh'
+                        ? 'bg-[#171917] text-[#F5F3EE]'
+                        : 'text-[#5A5F5A] hover:text-[#171917]'
+                    }`}
+                  >
+                    Fixed kWh buffer
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <input
-                  type="range"
-                  min={5}
-                  max={50}
-                  step={5}
-                  value={profile.batteryReservePct}
-                  onChange={(e) => update('batteryReservePct', Number(e.target.value))}
-                  className="w-36"
-                />
-                <span className="text-xs font-mono-num text-[#5A5F5A] w-24 text-right">
-                  {(batteryModuleKwh * (1 - profile.batteryReservePct / 100)).toFixed(1)} kWh cycle
-                </span>
-              </div>
+
+              {activeBackupMode === 'hours' ? (() => {
+                const HOURS_SLIDER_MAX = 36
+                const exceedsSliderMax = activeBackupHours > HOURS_SLIDER_MAX
+                return (
+                <div className="space-y-3 pt-2 border-t border-[#E6E2D8]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-[#171917]">
+                        Backup runtime:
+                      </span>
+                      <div className="w-28">
+                        <NumericInput
+                          value={activeBackupHours}
+                          min={1}
+                          max={1000}
+                          roundDecimals={1}
+                          fallback={8}
+                          suffix="hrs"
+                          onCommit={(v) =>
+                            onChange({
+                              ...profile,
+                              wantsBatteryBackup: true,
+                              batteryBackupMode: 'hours',
+                              batteryBackupHours: v,
+                            })
+                          }
+                          className="w-full rounded border border-[#C8C3B8] bg-white px-2.5 py-1 text-xs font-mono-num font-semibold text-[#C45514] focus:outline-none focus:border-[#171917]"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[4, 8, 12, 24].map((hrs) => (
+                          <button
+                            key={hrs}
+                            type="button"
+                            onClick={() =>
+                              onChange({
+                                ...profile,
+                                wantsBatteryBackup: true,
+                                batteryBackupMode: 'hours',
+                                batteryBackupHours: hrs,
+                              })
+                            }
+                            className={`px-2 py-1 rounded text-[11px] font-mono-num border cursor-pointer ${
+                              Math.abs(activeBackupHours - hrs) < 0.05
+                                ? 'bg-[#171917] text-[#F5F3EE] border-[#171917]'
+                                : 'bg-white text-[#5A5F5A] border-[#C8C3B8] hover:border-[#171917] hover:text-[#171917]'
+                            }`}
+                          >
+                            {hrs}h
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="sm:text-right font-mono-num text-[11px] leading-tight shrink-0">
+                      <div className="font-semibold text-[#171917]">
+                        ≈ {backupReservePreview.targetReserveKwh.toFixed(1)} kWh buffer
+                      </div>
+                      <div className="text-[#5A5F5A]">
+                        {backupReservePreview.exceedsBatteryCapacity
+                          ? `>80% of 1× (${Math.ceil(backupReservePreview.targetReserveKwh / Math.max(1, batteryModuleKwh * 0.8))}× recommended)`
+                          : `${Math.round((backupReservePreview.targetReserveKwh / Math.max(1, batteryModuleKwh)) * 100)}% of 1× ${batteryModuleKwh} kWh`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <input
+                      type="range"
+                      min={1}
+                      max={HOURS_SLIDER_MAX}
+                      step={1}
+                      value={Math.min(HOURS_SLIDER_MAX, Math.max(1, activeBackupHours))}
+                      title={
+                        exceedsSliderMax
+                          ? `Entered value (${activeBackupHours} hrs) exceeds the ${HOURS_SLIDER_MAX}-hr slider range; drag slider to return to 1–${HOURS_SLIDER_MAX} hrs`
+                          : undefined
+                      }
+                      onChange={(e) =>
+                        onChange({
+                          ...profile,
+                          wantsBatteryBackup: true,
+                          batteryBackupMode: 'hours',
+                          batteryBackupHours: Number(e.target.value),
+                        })
+                      }
+                      className={`w-full transition-opacity ${
+                        exceedsSliderMax ? 'opacity-45 grayscale accent-[#868B84]' : ''
+                      }`}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-num text-[#868B84]">
+                      <span>1 hr</span>
+                      <span>12 hrs</span>
+                      <span>24 hrs</span>
+                      <span className={exceedsSliderMax ? 'text-[#5A5F5A] font-semibold' : ''}>
+                        {exceedsSliderMax
+                          ? `${HOURS_SLIDER_MAX} hrs+ (slider range exceeded: ${activeBackupHours} hrs)`
+                          : `${HOURS_SLIDER_MAX} hrs`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                )
+              })() : (() => {
+                const KWH_SLIDER_MAX = 25
+                const exceedsSliderMax = activeBackupKwh > KWH_SLIDER_MAX
+                return (
+                <div className="space-y-3 pt-2 border-t border-[#E6E2D8]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-[#171917]">
+                        Reserved energy:
+                      </span>
+                      <div className="w-32">
+                        <NumericInput
+                          value={activeBackupKwh}
+                          min={0.5}
+                          max={5000}
+                          roundDecimals={1}
+                          fallback={5}
+                          suffix="kWh"
+                          onCommit={(v) =>
+                            onChange({
+                              ...profile,
+                              wantsBatteryBackup: true,
+                              batteryBackupMode: 'kwh',
+                              batteryBackupKwh: v,
+                            })
+                          }
+                          className="w-full rounded border border-[#C8C3B8] bg-white px-2.5 py-1 text-xs font-mono-num font-semibold text-[#C45514] focus:outline-none focus:border-[#171917]"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[3, 5, 8, 12].map((kwh) => (
+                          <button
+                            key={kwh}
+                            type="button"
+                            onClick={() =>
+                              onChange({
+                                ...profile,
+                                wantsBatteryBackup: true,
+                                batteryBackupMode: 'kwh',
+                                batteryBackupKwh: kwh,
+                              })
+                            }
+                            className={`px-2 py-1 rounded text-[11px] font-mono-num border cursor-pointer ${
+                              Math.abs(activeBackupKwh - kwh) < 0.05
+                                ? 'bg-[#171917] text-[#F5F3EE] border-[#171917]'
+                                : 'bg-white text-[#5A5F5A] border-[#C8C3B8] hover:border-[#171917] hover:text-[#171917]'
+                            }`}
+                          >
+                            {kwh} kWh
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="sm:text-right font-mono-num text-[11px] leading-tight shrink-0">
+                      <div className="font-semibold text-[#171917]">
+                        ≈{' '}
+                        {(
+                          backupReservePreview.targetReserveKwh /
+                          Math.max(0.25, backupReservePreview.essentialLoadKw)
+                        ).toFixed(1)}{' '}
+                        hrs load-shed
+                      </div>
+                      <div className="text-[#5A5F5A]">
+                        {backupReservePreview.exceedsBatteryCapacity
+                          ? `>80% of 1× (${Math.ceil(backupReservePreview.targetReserveKwh / Math.max(1, batteryModuleKwh * 0.8))}× recommended)`
+                          : `${Math.round((backupReservePreview.targetReserveKwh / Math.max(1, batteryModuleKwh)) * 100)}% of 1× ${batteryModuleKwh} kWh`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={KWH_SLIDER_MAX}
+                      step={0.5}
+                      value={Math.min(KWH_SLIDER_MAX, Math.max(0.5, activeBackupKwh))}
+                      title={
+                        exceedsSliderMax
+                          ? `Entered value (${activeBackupKwh} kWh) exceeds the ${KWH_SLIDER_MAX} kWh slider range; drag slider to return to 0.5–${KWH_SLIDER_MAX} kWh`
+                          : undefined
+                      }
+                      onChange={(e) =>
+                        onChange({
+                          ...profile,
+                          wantsBatteryBackup: true,
+                          batteryBackupMode: 'kwh',
+                          batteryBackupKwh: Number(e.target.value),
+                        })
+                      }
+                      className={`w-full transition-opacity ${
+                        exceedsSliderMax ? 'opacity-45 grayscale accent-[#868B84]' : ''
+                      }`}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-num text-[#868B84]">
+                      <span>0.5 kWh</span>
+                      <span>8 kWh</span>
+                      <span>16 kWh</span>
+                      <span className={exceedsSliderMax ? 'text-[#5A5F5A] font-semibold' : ''}>
+                        {exceedsSliderMax
+                          ? `${KWH_SLIDER_MAX} kWh+ (slider range exceeded: ${activeBackupKwh} kWh)`
+                          : `${KWH_SLIDER_MAX} kWh`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                )
+              })()}
             </div>
           )}
         </div>
@@ -711,7 +1002,9 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
               Derived 24-Hour Standard Day Load Curve
             </h3>
             <p className="text-xs text-[#5A5F5A] mt-0.5">
-              Estimated ~{averageDailyKwh.toFixed(1)} kWh/day average ({Math.round(averageDailyKwh * 365).toLocaleString()} kWh/yr).{' '}
+              Estimated ~{averageDailyKwh.toFixed(1)}{' '}
+              <GlossaryTerm id="kw-vs-kwh">kWh</GlossaryTerm>/day average (
+              {Math.round(averageDailyKwh * 365).toLocaleString()} kWh/yr).{' '}
               <span className="font-mono-num text-[#171917] font-medium">{peakSharePct}%</span> of
               weekday load occurs between 4 PM and 9 PM.
             </p>

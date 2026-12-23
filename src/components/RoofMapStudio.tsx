@@ -6,13 +6,13 @@ import {
   Eye,
   EyeOff,
   Info,
-  KeyRound,
   Layers,
   LocateFixed,
   MapPin,
   Pencil,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react'
@@ -21,6 +21,7 @@ import { ROOF_PITCH_PRESETS } from '../data/equipment'
 import { getPolygonCentroid, inferAzimuthFromPolygon, metersToLatLng } from '../engine/geometry'
 import { azimuthToCardinal } from '../engine/solar'
 import type { LatLng, RoofPlane, RoofPlaneAnalysis } from '../types/models'
+import { GlossaryTerm } from './GlossaryTerm'
 import {
   haversineDistanceMeters,
   isLikelyStreetAddress,
@@ -163,7 +164,7 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
       azimuthDeg: az,
       setbackM: 0.45,
       shade: {
-        overallPct: 5,
+        overallPct: 0,
         morningEastPct: 0,
         middaySouthPct: 0,
         afternoonWestPct: 0,
@@ -679,6 +680,18 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
     }
   }
 
+  useEffect(() => {
+    if (!showKeyModal && !pendingDistantPlane) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (showKeyModal) setShowKeyModal(false)
+        else if (pendingDistantPlane && !relocatingSite) setPendingDistantPlane(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showKeyModal, pendingDistantPlane, relocatingSite])
+
   const handleSaveGoogleKey = () => {
     const cleaned = keyDraft.trim()
     setGoogleApiKey(cleaned)
@@ -754,10 +767,16 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
               setShowKeyModal(true)
             }}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded border border-[#C8C3B8] bg-[#FAF9F6] text-xs font-medium text-[#171917] hover:border-[#171917] shrink-0 cursor-pointer"
-            title="Optionally connect a Google Maps JavaScript API key"
+            title="Advanced map settings (optional Google Maps JavaScript API key)"
           >
-            <KeyRound className="w-3.5 h-3.5" />
-            {mapEngine === 'google' ? 'Google Maps' : 'Map Source'}
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Advanced
+            {mapEngine === 'google' && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#1B5E3A]"
+                title="Google Maps satellite tiles active"
+              />
+            )}
           </button>
         </div>
 
@@ -875,7 +894,7 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
 
         {/* Map Legend */}
         {!isDrawing && (
-          <div className="absolute bottom-3 left-3 z-[1000] flex flex-wrap items-center gap-4 rounded bg-[#171917]/90 text-[#F5F3EE] border border-white/15 px-3 py-1.5 text-[11px] font-mono-num">
+          <div className="absolute bottom-3 left-3 z-[1000] max-w-[calc(100%-5rem)] flex flex-wrap items-center gap-x-4 gap-y-1 rounded bg-[#171917]/90 text-[#F5F3EE] border border-white/15 px-3 py-1.5 text-[11px] font-mono-num">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-[#C45514] border border-white inline-block" />
               Site pin (weather/sun)
@@ -995,7 +1014,9 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
                   </strong>
                 </div>
                 <div>
-                  <span className="text-[#5A5F5A]">Yield </span>
+                  <span className="text-[#5A5F5A]">
+                    <GlossaryTerm id="specific-yield">Yield</GlossaryTerm>{' '}
+                  </span>
                   <strong className="text-[#171917]">
                     {Math.round(selectedAnalysis.specificYieldKwhPerKw)} kWh/kW·yr
                   </strong>
@@ -1019,7 +1040,9 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#171917]">Roof slope / pitch</span>
+                  <span className="font-semibold text-[#171917]">
+                    Roof slope / <GlossaryTerm id="pitch">pitch</GlossaryTerm>
+                  </span>
                   <span className="font-mono-num font-semibold text-[#C45514]">
                     {selectedPlane.tiltDeg.toFixed(1)}°
                   </span>
@@ -1058,7 +1081,9 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#171917]">Compass facing (azimuth)</span>
+                  <span className="font-semibold text-[#171917]">
+                    Compass facing (<GlossaryTerm id="azimuth">azimuth</GlossaryTerm>)
+                  </span>
                   <span className="font-mono-num font-semibold text-[#C45514]">
                     {selectedPlane.azimuthDeg}° ({azimuthToCardinal(selectedPlane.azimuthDeg)})
                   </span>
@@ -1110,7 +1135,9 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
                   </span>
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="text-[#5A5F5A]">Edge setback:</span>
+                  <span className="text-[#5A5F5A]">
+                    Edge <GlossaryTerm id="setback">setback</GlossaryTerm>:
+                  </span>
                   <select
                     value={selectedPlane.setbackM}
                     onChange={(e) =>
@@ -1235,18 +1262,25 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
 
       {/* Optional Google Maps API Key Modal */}
       {showKeyModal && (
-        <div className="fixed inset-0 z-[2000] bg-[#171917]/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-md bg-white border border-[#C8C3B8] p-5 space-y-4">
+        <div
+          className="fixed inset-0 z-[2000] bg-[#171917]/60 flex items-center justify-center p-4"
+          onClick={() => setShowKeyModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-md bg-white border border-[#C8C3B8] p-5 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-[#171917]">Satellite Map Source</h3>
+                <h3 className="text-sm font-semibold text-[#171917]">Advanced Map Settings</h3>
                 <p className="text-xs text-[#5A5F5A] mt-0.5">
-                  Uses free Esri World Imagery by default. Provide a Google Maps JavaScript API key
-                  below to switch to Google Satellite tiles.
+                  Uses free Esri World Imagery by default. Optionally provide a Google Maps
+                  JavaScript API key below to switch to Google Satellite tiles.
                 </p>
               </div>
               <button
                 type="button"
+                aria-label="Close Advanced Map Settings"
                 onClick={() => setShowKeyModal(false)}
                 className="p-1 text-[#5A5F5A] hover:text-[#171917] cursor-pointer"
               >
@@ -1254,13 +1288,20 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
               </button>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#171917]">
+              <label htmlFor="gmaps-api-key-input" className="text-xs font-medium text-[#171917]">
                 Google Maps JS API Key (stored locally in browser)
               </label>
               <input
+                id="gmaps-api-key-input"
                 type="text"
                 value={keyDraft}
                 onChange={(e) => setKeyDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    handleSaveGoogleKey()
+                  }
+                }}
                 placeholder="AIzaSy..."
                 className="w-full px-3 py-2 text-xs font-mono-num rounded border border-[#C8C3B8] bg-[#FAF9F6] focus:outline-none focus:border-[#171917]"
               />
@@ -1281,7 +1322,7 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
                 onClick={handleSaveGoogleKey}
                 className="px-4 py-2 rounded text-xs font-semibold bg-[#171917] text-[#F5F3EE] hover:bg-[#2C302C] cursor-pointer"
               >
-                Apply Map Source
+                Apply Settings
               </button>
             </div>
           </div>

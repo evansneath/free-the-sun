@@ -4,7 +4,13 @@ import { BATTERY_CATALOG, MONTHLY_USAGE_PRESETS, SOLAR_PANEL_PRESETS } from '../
 import { ALL_US_UTILITY_PROVIDERS } from '../../data/utilities'
 import type { FinancingOptions, GridConnectionMode, RoofPlane } from '../../types/models'
 import { analyzeRoofPlanes } from '../geometry'
-import { DEFAULT_HOUSEHOLD_PROFILE } from '../loadProfile'
+import {
+  DEFAULT_HOUSEHOLD_PROFILE,
+  estimateEssentialBackupLoadKw,
+  resolveBatteryBackupReserve,
+} from '../loadProfile'
+import { evaluateRatePlan } from '../simulation'
+import { parseSessionJson, serializeSession } from '../../utils/sessionStorage'
 import {
   buildCashVsLoanFinancialAnalysis,
   buildTwentyFiveYearCashflow,
@@ -276,5 +282,141 @@ describe('Adversarial Financial, Loan & Recommender Invariants', () => {
         batterySpec: BATTERY_CATALOG[0],
       }),
     ).toBeGreaterThanOrEqual(1)
+  })
+
+  it('defaults to 0% credit & no battery backup, minimizes breakeven, and resolves load-shed hours/kWh backup buffers', () => {
+    // 1. Default profile uses realistic neutral US defaults (no backup/EV/electric range, away 9-5, gas water heater)
+    expect(DEFAULT_HOUSEHOLD_PROFILE.homeSizeSqFt).toBe(2000)
+    expect(DEFAULT_HOUSEHOLD_PROFILE.occupancy).toBe('away-daytime')
+    expect(DEFAULT_HOUSEHOLD_PROFILE.waterHeater).toBe('gas-propane')
+    expect(DEFAULT_HOUSEHOLD_PROFILE.wantsBatteryBackup).toBe(false)
+    expect(DEFAULT_HOUSEHOLD_PROFILE.batteryBackupMode).toBe('hours')
+    expect(DEFAULT_HOUSEHOLD_PROFILE.batteryBackupHours).toBe(8)
+    expect(DEFAULT_HOUSEHOLD_PROFILE.evCount).toBe(0)
+    expect(DEFAULT_HOUSEHOLD_PROFILE.evCharging).toBe('none')
+    expect(DEFAULT_HOUSEHOLD_PROFILE.electricCookingEvening).toBe(false)
+
+    const ranked = makeTestRankedRoof(18, 10)
+    const usage = MONTHLY_USAGE_PRESETS[1].kwhByMonth
+    const xcel = ALL_US_UTILITY_PROVIDERS.find((p) => p.id === 'xcel-co')!
+
+    // 2. With 0% tax credit and no battery backup desired on 1:1 net metering, Solar-Only wins on breakeven
+    const noBackupRec = computeSystemRecommendation({
+      provider: xcel,
+      currentRatePlanId: xcel.ratePlans[0].id,
+      rankedPlanes: ranked,
+      panelSpec: SOLAR_PANEL_PRESETS[0],
+      batterySpec: BATTERY_CATALOG[0],
+      householdProfile: DEFAULT_HOUSEHOLD_PROFILE,
+      monthlyUsageKwh: usage,
+      climate: GENERAL_CLIMATE_DEFAULTS,
+      taxCreditPct: 0,
+    })
+    expect(noBackupRec.autoRecommendedOption).toBe('solar-only')
+    expect(noBackupRec.autoRecommendedBatteryUnits).toBe(0)
+    expect(noBackupRec.recommendedBatteryUnits).toBe(0)
+
+    // 3. When user explicitly opts into battery backup with 24 hrs load-shed, Solar + Battery is recommended & sized up
+    const essentialKw = estimateEssentialBackupLoadKw(DEFAULT_HOUSEHOLD_PROFILE, usage)
+    expect(essentialKw).toBeGreaterThan(0.25)
+    expect(essentialKw).toBeLessThan(usage.reduce((s, v) => s + v, 0) / 8760)
+
+    const resolvedHours = resolveBatteryBackupReserve({
+      householdProfile: {
+        ...DEFAULT_HOUSEHOLD_PROFILE,
+        wantsBatteryBackup: true,
+        batteryBackupMode: 'hours',
+        batteryBackupHours: 10,
+      },
+      monthlyUsageKwh: usage,
+      totalBatteryCapacityKwh: 13.5,
+    })
+    expect(resolvedHours.enabled).toBe(true)
+    expect(resolvedHours.targetReserveKwh).toBeCloseTo(10 * essentialKw, 1)
+    expect(resolvedHours.effectiveReservePct).toBeCloseTo((resolvedHours.effectiveReserveKwh / 13.5) * 100, 0)
+
+    // Fixed kWh buffer mode translates directly into exact SoC reserve % in evaluateRatePlan
+    const kwhBackupProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      wantsBatteryBackup: true,
+      batteryBackupMode: 'kwh' as const,
+      batteryBackupKwh: 5.4, // 40% of 13.5 kWh
+    }
+    const resolvedKwh = resolveBatteryBackupReserve({
+      householdProfile: kwhBackupProfile,
+      monthlyUsageKwh: usage,
+      totalBatteryCapacityKwh: 13.5,
+    })
+    expect(resolvedKwh.effectiveReserveKwh).toBeCloseTo(5.4, 1)
+    expect(resolvedKwh.effectiveReservePct).toBeCloseTo(40, 0)
+
+    const retou = xcel.ratePlans.find((p) => p.id === 'xcel-retou')!
+    const simWithKwhBuffer = evaluateRatePlan({
+      plan: retou,
+      rankedPlanes: ranked,
+      panelSpec: SOLAR_PANEL_PRESETS[0],
+      panelCount: 20,
+      batterySpec: BATTERY_CATALOG[0],
+      batteryUnits: 1,
+      householdProfile: kwhBackupProfile,
+      monthlyUsageKwh: usage,
+      climate: GENERAL_CLIMATE_DEFAULTS,
+    })
+    const minSocPct = Math.min(
+      ...simWithKwhBuffer.months[6].weekdayHourly.map((h) => h.batterySocPct),
+    )
+    expect(minSocPct).toBeGreaterThanOrEqual(39)
+
+    // Large 24-hr backup target triggers Solar + Battery recommendation & scales up modules when needed
+    const heavyBackupProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      wantsBatteryBackup: true,
+      batteryBackupMode: 'hours' as const,
+      batteryBackupHours: 24,
+    }
+    const backupRec = computeSystemRecommendation({
+      provider: xcel,
+      currentRatePlanId: xcel.ratePlans[0].id,
+      rankedPlanes: ranked,
+      panelSpec: SOLAR_PANEL_PRESETS[0],
+      batterySpec: BATTERY_CATALOG[0],
+      householdProfile: heavyBackupProfile,
+      monthlyUsageKwh: usage,
+      climate: GENERAL_CLIMATE_DEFAULTS,
+      taxCreditPct: 0,
+    })
+    expect(backupRec.autoRecommendedOption).toBe('solar-plus-battery')
+    expect(backupRec.autoRecommendedBatteryUnits).toBeGreaterThanOrEqual(1)
+
+    // 4. Session JSON defaults omitted taxCreditPct to 0 and preserves backup buffer mode/hours/kWh
+    const serialized = serializeSession({
+      location: { lat: 39.74, lng: -104.99 },
+      addressLabel: 'Test',
+      elevationM: 1600,
+      planes: [],
+      activeProviderId: xcel.id,
+      userManuallyPickedProvider: false,
+      currentRatePlanId: xcel.ratePlans[0].id,
+      householdProfile: kwhBackupProfile,
+      monthlyUsageKwh: usage,
+      usageCustomized: false,
+      panelSpec: SOLAR_PANEL_PRESETS[0],
+      batterySpec: BATTERY_CATALOG[0],
+      taxCreditPct: 0,
+      solarFlatRebateUsd: 0,
+      batteryFlatRebateUsd: 0,
+      utilityEscalationPct: 2.5,
+      overridePanelCount: null,
+      overrideBatteryUnits: null,
+      overrideRatePlanId: null,
+    })
+    const strippedObj = JSON.parse(serialized)
+    delete strippedObj.taxCreditPct
+    const reparsed = parseSessionJson(JSON.stringify(strippedObj))
+    expect(reparsed).not.toBeNull()
+    expect(reparsed?.taxCreditPct).toBe(0)
+    expect(reparsed?.householdProfile.wantsBatteryBackup).toBe(true)
+    expect(reparsed?.householdProfile.batteryBackupMode).toBe('kwh')
+    expect(reparsed?.householdProfile.batteryBackupKwh).toBe(5.4)
   })
 })
