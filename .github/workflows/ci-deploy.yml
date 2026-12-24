@@ -34,8 +34,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit production dependencies (moderate+ CVEs)
-        run: npm audit --omit=dev --audit-level=moderate
+      - name: Audit production dependencies (all CVEs)
+        run: npm audit --omit=dev --audit-level=info
 
       - name: TypeScript typecheck
         run: npm run typecheck
@@ -59,11 +59,26 @@ jobs:
         with:
           node-version: 24
 
-      - name: Audit production dependencies (moderate+ CVEs)
-        run: npm audit --omit=dev --audit-level=moderate
+      - name: Audit production dependencies (all CVEs)
+        run: npm audit --package-lock-only --omit=dev --audit-level=info
 
-      - name: Audit all dependencies including devDependencies (high+ CVEs)
-        run: npm audit --audit-level=high
+      - name: Audit all dependencies including devDependencies (all CVEs)
+        run: npm audit --package-lock-only --audit-level=info
+
+  dependency-review:
+    name: Dependency & License Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Dependency Review (CVEs & License Compliance)
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: low
+          deny-licenses: GPL-2.0-only, SSPL-1.0, BUSL-1.1
 
   deploy:
     name: Deploy to GitHub Pages

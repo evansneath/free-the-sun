@@ -36,8 +36,11 @@ Free The Sun runs entirely in the browser with no backend server and no mandator
 ## Project Structure
 
 ```text
-├── .github/workflows/
-│   └── ci-deploy.yml          # GitHub Actions CI (CVE audit, typecheck, Vitest, build) & Pages CD
+├── .github/
+│   ├── dependabot.yml         # Automated weekly npm & GitHub Actions dependency updates
+│   └── workflows/
+│       ├── ci-deploy.yml      # GitHub Actions CI (CVE audit, dependency review, typecheck, Vitest, build) & Pages CD
+│       └── codeql.yml         # Native GitHub CodeQL SAST & quality analysis (TS/JS + Actions)
 ├── src/
 │   ├── components/            # Step 01–06 UI, Green Button import card, map studio, EV/Rate modals & PDF report
 │   ├── config/                # Single-source APP_VERSION, physical/financial constants & optional URLs
@@ -343,12 +346,13 @@ Copy [`.env.example`](./.env.example) to `.env` if you want to customize optiona
 
 ## Deployment
 
-### Continuous Deployment to GitHub Pages (Included)
-This repository ships with [`.github/workflows/ci-deploy.yml`](./.github/workflows/ci-deploy.yml):
+### Continuous Integration, Security & GitHub Pages Deployment (Included)
+This repository ships with native GitHub security & CI/CD workflows (zero extra npm dependencies):
 
-1. **Pull Requests & Pushes to `main`:** Runs the `test` job (`npm ci`, production CVE check via `npm audit --omit=dev --audit-level=moderate`, `npm run typecheck`, `npm test`, and `npm run build`) alongside a dedicated `security` job auditing both production (`moderate+`) and full-tree including devDependencies (`high+`) CVEs.
-2. **Weekly CVE Scan:** Runs the `security` job automatically every Monday at `08:00 UTC` to catch newly disclosed package vulnerabilities even between commits.
-3. **Pushes to `main` (or manual `workflow_dispatch`):** Once `test` passes, the `deploy` job uses `actions/configure-pages` to automatically detect the site's base path (`/free-the-sun/` on default GitHub Pages, or `/` if a custom domain is later attached), builds `dist/` with `VITE_BASE_PATH`, adds `.nojekyll`, and deploys via `actions/deploy-pages`.
+1. **Pull Requests & Pushes to `main` ([`ci-deploy.yml`](./.github/workflows/ci-deploy.yml)):** Runs `test` (`npm ci`, `npm audit --omit=dev --audit-level=info`, `npm run typecheck`, `npm test`, and `npm run build`), `security` (full-tree `npm audit --package-lock-only --audit-level=info`), and on PRs `dependency-review` (`actions/dependency-review-action@v5` blocking new CVEs or AGPL-incompatible licenses).
+2. **CodeQL SAST & Quality ([`codeql.yml`](./.github/workflows/codeql.yml)):** Runs native GitHub CodeQL (`security-extended,security-and-quality` for TypeScript/JavaScript + `security-extended` for GitHub Actions workflows) on pushes, PRs, and Mondays at `08:17 UTC`.
+3. **Weekly CVE Scan & Dependabot ([`dependabot.yml`](./.github/dependabot.yml)):** Runs `security` every Monday at `08:00 UTC` and opens automated Dependabot PRs for npm packages and GitHub Actions updates.
+4. **GitHub Pages Deployment:** Once `test` passes on `main` (or manual `workflow_dispatch`), `deploy` uses `actions/configure-pages` to automatically detect the site's base path (`/free-the-sun/` on default GitHub Pages, or `/` if a custom domain is later attached), builds `dist/` with `VITE_BASE_PATH`, adds `.nojekyll`, and deploys via `actions/deploy-pages`.
 
 **One-time repository setup:**
 1. Open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
