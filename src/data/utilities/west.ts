@@ -1515,6 +1515,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Estes Park Power',
     region: 'Estes Park & Estes Valley',
     state: 'CO',
+    website: 'https://www.estes.org',
     defaultLocation: { lat: 40.3772, lng: -105.5217 },
     defaultElevationM: 2293,
     ratePlans: [
@@ -1533,6 +1534,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Fountain Utilities',
     region: 'Fountain & Widefield',
     state: 'CO',
+    website: 'https://www.fountaincolorado.org',
     defaultLocation: { lat: 38.6822, lng: -104.7008 },
     defaultElevationM: 1690,
     ratePlans: [
@@ -1551,6 +1553,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Glenwood Springs',
     region: 'City of Glenwood Springs',
     state: 'CO',
+    website: 'https://www.cogs.us',
     defaultLocation: { lat: 39.5505, lng: -107.3248 },
     defaultElevationM: 1756,
     ratePlans: [
@@ -1569,6 +1572,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Aspen Electric',
     region: 'City of Aspen',
     state: 'CO',
+    website: 'https://www.aspen.gov',
     defaultLocation: { lat: 39.1911, lng: -106.8175 },
     defaultElevationM: 2438,
     ratePlans: [
@@ -1587,6 +1591,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Gunnison Municipal',
     region: 'City of Gunnison',
     state: 'CO',
+    website: 'https://www.gunnisonco.gov',
     defaultLocation: { lat: 38.5458, lng: -106.9253 },
     defaultElevationM: 2348,
     ratePlans: [
@@ -1605,6 +1610,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Delta Municipal',
     region: 'City of Delta',
     state: 'CO',
+    website: 'https://www.cityofdelta.net',
     defaultLocation: { lat: 38.7422, lng: -108.069 },
     defaultElevationM: 1510,
     ratePlans: [
@@ -1623,6 +1629,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Fort Morgan Electric',
     region: 'City of Fort Morgan',
     state: 'CO',
+    website: 'https://www.cityoffortmorgan.com',
     defaultLocation: { lat: 40.2503, lng: -103.8 },
     defaultElevationM: 1320,
     ratePlans: [
@@ -1641,6 +1648,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Lamar Power',
     region: 'City of Lamar & Prowers County',
     state: 'CO',
+    website: 'https://www.lamarlightandpower.com',
     defaultLocation: { lat: 38.0872, lng: -102.6207 },
     defaultElevationM: 1104,
     ratePlans: [
@@ -1659,6 +1667,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'La Junta Electric',
     region: 'City of La Junta',
     state: 'CO',
+    website: 'https://lajuntacolorado.org',
     defaultLocation: { lat: 37.985, lng: -103.5438 },
     defaultElevationM: 1243,
     ratePlans: [
@@ -1677,6 +1686,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Trinidad Electric',
     region: 'City of Trinidad',
     state: 'CO',
+    website: 'https://www.trinidad.co.gov',
     defaultLocation: { lat: 37.1695, lng: -104.5005 },
     defaultElevationM: 1832,
     ratePlans: [
@@ -1695,6 +1705,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Burlington Electric',
     region: 'City of Burlington',
     state: 'CO',
+    website: 'https://www.burlingtoncolo.com',
     defaultLocation: { lat: 39.3061, lng: -102.2694 },
     defaultElevationM: 1271,
     ratePlans: [
@@ -2293,6 +2304,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'White River Electric',
     region: 'Rio Blanco County (Meeker & Rangely Rural)',
     state: 'CO',
+    website: 'https://wrea.org',
     defaultLocation: { lat: 40.0375, lng: -107.9131 },
     defaultElevationM: 1902,
     ratePlans: [
@@ -2311,6 +2323,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Morgan County REA',
     region: 'Morgan, Weld & Adams Counties (Fort Morgan Rural, Brush, Wiggins)',
     state: 'CO',
+    website: 'https://www.mcrea.org',
     defaultLocation: { lat: 40.259, lng: -103.623 },
     defaultElevationM: 1290,
     ratePlans: [
@@ -2340,6 +2353,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Highline Electric',
     region: 'Northeastern Colorado Plains (Holyoke, Sterling Rural, Julesburg)',
     state: 'CO',
+    website: 'https://www.hea.coop',
     defaultLocation: { lat: 40.5844, lng: -102.3024 },
     defaultElevationM: 1139,
     ratePlans: [
@@ -2358,6 +2372,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'Y-W Electric',
     region: 'Washington & Yuma Counties (Akron, Yuma Rural, Wray Rural)',
     state: 'CO',
+    website: 'https://www.ywelectric.coop',
     defaultLocation: { lat: 40.1605, lng: -103.2144 },
     defaultElevationM: 1420,
     ratePlans: [
@@ -2376,6 +2391,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'K.C. Electric',
     region: 'Kit Carson, Cheyenne & Lincoln Counties (Hugo, Cheyenne Wells)',
     state: 'CO',
+    website: 'https://kcelectric.coop',
     defaultLocation: { lat: 39.1361, lng: -103.4699 },
     defaultElevationM: 1536,
     ratePlans: [
@@ -2394,6 +2410,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
     shortName: 'SECPA',
     region: 'Southeastern Colorado (La Junta Rural, Springfield, Bent & Baca Counties)',
     state: 'CO',
+    website: 'https://secpa.com',
     defaultLocation: { lat: 37.4083, lng: -102.6144 },
     defaultElevationM: 1328,
     ratePlans: [

@@ -6,12 +6,16 @@ import {
   createDefaultEvVehicle,
   getDefaultEvStartHour,
   getEffectiveEvVehicles,
+  getHomeEnvelopeSpec,
   getMonthlyHourlyLoadKw,
+  HOME_ENVELOPE_SPECS,
   inferEvScheduleFromStartHour,
   resolveBatteryBackupReserve,
+  type ResolvedEffectiveLoadData,
 } from '../engine/loadProfile'
 import { formatHourLabel } from '../engine/simulation'
 import { GlossaryTerm } from './GlossaryTerm'
+import { GreenButtonImportCard } from './GreenButtonImportCard'
 import { InfoTooltip } from './InfoTooltip'
 import { NumericInput } from './NumericInput'
 import type {
@@ -19,8 +23,10 @@ import type {
   CoolingType,
   EvChargingSchedule,
   HeatingType,
+  HomeEnvelopeEfficiency,
   HouseholdProfile,
   HumidifierType,
+  ImportedLoadTelemetry,
   MonthlyClimateData,
   OccupancyPattern,
   WaterHeaterType,
@@ -34,7 +40,10 @@ interface HouseholdQuestionnaireProps {
   monthlyUsageKwh?: number[]
   batteryModuleKwh: number
   climate?: MonthlyClimateData[]
+  importedLoad?: ImportedLoadTelemetry | null
+  resolvedLoadData?: ResolvedEffectiveLoadData
   onChange: (next: HouseholdProfile) => void
+  onChangeImportedLoad?: (next: ImportedLoadTelemetry | null) => void
   onOpenEvManager?: () => void
 }
 
@@ -95,9 +104,17 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
   monthlyUsageKwh,
   batteryModuleKwh,
   climate,
+  importedLoad = null,
+  resolvedLoadData,
   onChange,
+  onChangeImportedLoad,
   onOpenEvManager,
 }) => {
+  const [curveDayType, setCurveDayType] = useState<'weekday' | 'weekend'>('weekday')
+  const isFullYearImported = Boolean(resolvedLoadData?.isFullYearImported)
+  const isPartialYearImported = Boolean(resolvedLoadData?.isPartialYearImported)
+  const hasAnyImported = Boolean(importedLoad && (resolvedLoadData?.measuredMonthCount ?? 0) > 0)
+
   const update = <K extends keyof HouseholdProfile>(key: K, value: HouseholdProfile[K]) => {
     onChange({ ...profile, [key]: value })
   }
@@ -108,8 +125,9 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
         householdProfile: profile,
         monthlyUsageKwh,
         totalBatteryCapacityKwh: batteryModuleKwh,
+        importedLoad,
       }),
-    [profile, monthlyUsageKwh, batteryModuleKwh],
+    [profile, monthlyUsageKwh, batteryModuleKwh, importedLoad],
   )
 
   const activeBackupMode: BatteryBackupBufferMode =
@@ -186,22 +204,39 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
 
   const effectiveWinterDailyKwh = winterDailyKwh ?? averageDailyKwh
   const effectiveSummerDailyKwh = summerDailyKwh ?? averageDailyKwh
+  const janIsMeasured = Boolean(hasAnyImported && importedLoad?.measuredMonths[0])
+  const julIsMeasured = Boolean(hasAnyImported && importedLoad?.measuredMonths[6])
 
   const previewData = useMemo(() => {
-    const winter = getMonthlyHourlyLoadKw(
+    const winterSynthetic = getMonthlyHourlyLoadKw(
       profile,
       0,
       effectiveWinterDailyKwh * 31,
       31,
       climate?.[0]?.avgTempC,
     )
-    const summer = getMonthlyHourlyLoadKw(
+    const summerSynthetic = getMonthlyHourlyLoadKw(
       profile,
       6,
       effectiveSummerDailyKwh * 31,
       31,
       climate?.[6]?.avgTempC,
     )
+
+    const useWeekend = hasAnyImported && curveDayType === 'weekend'
+    const winterCurve =
+      hasAnyImported && resolvedLoadData
+        ? useWeekend
+          ? resolvedLoadData.weekendKwByMonth[0]
+          : resolvedLoadData.weekdayKwByMonth[0]
+        : winterSynthetic.weekdayKw
+    const summerCurve =
+      hasAnyImported && resolvedLoadData
+        ? useWeekend
+          ? resolvedLoadData.weekendKwByMonth[6]
+          : resolvedLoadData.weekdayKwByMonth[6]
+        : summerSynthetic.weekdayKw
+
     // Include hour 24 (wrapping cleanly back to hour 0 / next-day 12 AM) so overnight loads
     // such as 11 PM–1 AM EV charging close continuously across midnight without an edge cliff.
     return Array.from({ length: 25 }, (_, idx) => {
@@ -214,13 +249,33 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
           idx === 24
             ? `${formatHourLabel(0)} – ${formatHourLabel(1)} (next day)`
             : `${formatHourLabel(h)} – ${formatHourLabel(nextH)}`,
-        winterKw: Math.round(winter.weekdayKw[h] * 100) / 100,
-        summerKw: Math.round(summer.weekdayKw[h] * 100) / 100,
-        winterEvKw: Math.round(winter.weekdayEvKw[h] * 100) / 100,
-        summerEvKw: Math.round(summer.weekdayEvKw[h] * 100) / 100,
+        winterKw: Math.round((winterCurve[h] ?? 0) * 100) / 100,
+        summerKw: Math.round((summerCurve[h] ?? 0) * 100) / 100,
+        winterEvKw: janIsMeasured
+          ? 0
+          : Math.round(
+              ((useWeekend ? winterSynthetic.sundayEvKw[h] : winterSynthetic.weekdayEvKw[h]) ?? 0) *
+                100,
+            ) / 100,
+        summerEvKw: julIsMeasured
+          ? 0
+          : Math.round(
+              ((useWeekend ? summerSynthetic.sundayEvKw[h] : summerSynthetic.weekdayEvKw[h]) ?? 0) *
+                100,
+            ) / 100,
       }
     })
-  }, [profile, effectiveWinterDailyKwh, effectiveSummerDailyKwh, climate])
+  }, [
+    profile,
+    effectiveWinterDailyKwh,
+    effectiveSummerDailyKwh,
+    climate,
+    hasAnyImported,
+    curveDayType,
+    resolvedLoadData,
+    janIsMeasured,
+    julIsMeasured,
+  ])
 
   const peakKw = useMemo(
     () => previewData.reduce((m, d) => Math.max(m, d.winterKw, d.summerKw), 0),
@@ -250,9 +305,35 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
 
   return (
     <div className="space-y-6">
+      {onChangeImportedLoad && (
+        <GreenButtonImportCard
+          importedLoad={importedLoad}
+          extrapolationScale={resolvedLoadData?.extrapolationScale ?? 1}
+          onImportLoad={onChangeImportedLoad}
+        />
+      )}
+
       <div className="bg-white border border-[#D9D4C9] rounded-md p-5 sm:p-6 space-y-6">
-        {/* Row 1: Home Size, Occupants, Occupancy Pattern */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+        {isPartialYearImported && resolvedLoadData && (
+          <div className="rounded-md border border-[#B6D6BF] bg-[#EEF6F0] px-4 py-3 text-xs text-[#1B5E3A] leading-relaxed">
+            <strong>
+              Partial-year calibration ({resolvedLoadData.measuredMonthCount}/12 months imported):
+            </strong>{' '}
+            Your household details below are used to extrapolate the{' '}
+            {12 - resolvedLoadData.measuredMonthCount} missing calendar month
+            {12 - resolvedLoadData.measuredMonthCount === 1 ? '' : 's'} (scaled{' '}
+            <span className="font-mono-num font-semibold">
+              ×{resolvedLoadData.extrapolationScale.toFixed(2)}
+            </span>{' '}
+            to match your measured overlapping months). Measured months always use your exact
+            imported interval readings.
+          </div>
+        )}
+
+        {!isFullYearImported && (
+        <>
+        {/* Row 1: Home Size, Building Envelope, Occupants, Occupancy Pattern */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5">
           {/* Home Size */}
           <div className="space-y-1.5">
             <div className="flex items-center gap-1">
@@ -280,13 +361,48 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
             />
           </div>
 
+          {/* Home Envelope / Insulation Efficiency */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                <label htmlFor="home-envelope" className="text-xs font-semibold text-[#171917]">
+                  Home envelope &amp; insulation
+                </label>
+                <InfoTooltip
+                  align="right"
+                  label="How home envelope efficiency affects the estimate"
+                  text="Scales heating, cooling, and humidifier/dehumidifier moisture infiltration loads based on insulation R-value, window glazing, and air sealing: Older/drafty (+35% heat / +25% cool), Average (1.0×), Well-insulated (−22% heat / −18% cool), High-performance (−45% heat / −35% cool)."
+                />
+              </div>
+              <span className="text-[11px] font-mono-num text-[#5A5F5A]">
+                {getHomeEnvelopeSpec(profile.homeEnvelope).heatingMult === 1
+                  ? '1.0× baseline'
+                  : `${Math.round(getHomeEnvelopeSpec(profile.homeEnvelope).heatingMult * 100)}% heat · ${Math.round(getHomeEnvelopeSpec(profile.homeEnvelope).coolingMult * 100)}% cool`}
+              </span>
+            </div>
+            <select
+              id="home-envelope"
+              value={profile.homeEnvelope ?? 'average'}
+              onChange={(e) => update('homeEnvelope', e.target.value as HomeEnvelopeEfficiency)}
+              className="w-full rounded border border-[#C8C3B8] bg-[#FAF9F6] px-3 py-2 text-sm text-[#171917] focus:outline-none focus:border-[#171917]"
+            >
+              {(
+                ['drafty-older', 'average', 'well-insulated', 'high-performance'] as const
+              ).map((id) => (
+                <option key={id} value={id}>
+                  {HOME_ENVELOPE_SPECS[id].label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* People in Household */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1">
                 <label className="text-xs font-semibold text-[#171917]">People in home</label>
                 <InfoTooltip
-                  align="center"
+                  align="left"
                   label="How number of occupants affects the estimate"
                   text="Increases daily appliance, plug-load, hot-water, and well-pump electricity use, and slightly raises your monthly 1-hour peak demand spike."
                 />
@@ -614,7 +730,7 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
               {
                 key: 'hasWholeHouseDehumidifier' as const,
                 label: 'Whole-house dehumidifier',
-                info: 'Adds ~0.9–6 kWh/day (highest in warm humid months, scaled by home size) for continuous compressor + blower operation.',
+                info: 'Scales dynamically with your property’s local Open-Meteo outdoor dew point, relative humidity, and home envelope air-tightness (light in arid climates, heavy in humid summers & damp basements).',
               },
             ].map((item) => (
               <div
@@ -658,7 +774,7 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
                 <InfoTooltip
                   align="right"
                   label="How whole-house humidifier affects the estimate"
-                  text="Evaporative / bypass humidifiers use ~0.2–0.8 kWh/day in winter (~40–80W fan). Electric steam humidifiers boil water (1.7–3.8 kW) and add ~2–8 kWh/day across dry winter & shoulder heating months, raising overnight/morning draw."
+                  text="Scaled by local Open-Meteo winter relative humidity (indoor-heated moisture deficit) and home envelope air-tightness. Evaporative/fan units use light power (~40–80W); electric steam units boil water (1.7–3.8 kW) in dry heating climates and drop near-zero in damp marine winters."
                 />
               </div>
               {profile.wholeHouseHumidifier !== 'none' && (
@@ -687,9 +803,11 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
             </div>
           </div>
         </div>
+        </>
+        )}
 
         {/* Row 4: Battery Outage Backup Security Prompt -> Load-Shed Hours / Fixed kWh Buffer */}
-        <div className="pt-5 border-t border-[#E6E2D8] space-y-4">
+        <div className={isFullYearImported ? 'space-y-4' : 'pt-5 border-t border-[#E6E2D8] space-y-4'}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-1 text-xs font-semibold text-[#171917]">
@@ -747,7 +865,9 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
                     <strong className="font-mono-num text-[#171917]">
                       {backupReservePreview.essentialLoadKw.toFixed(2)} kW
                     </strong>{' '}
-                    (critical circuits without EVs or luxury loads).
+                    {hasAnyImported && importedLoad
+                      ? `(calibrated from your measured ${importedLoad.overnightBaseloadKw.toFixed(2)} kW overnight baseload & daily usage).`
+                      : '(critical circuits without EVs or luxury loads).'}
                   </p>
                 </div>
 
@@ -999,22 +1119,47 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5A5F5A]">
-              Derived 24-Hour Standard Day Load Curve
+              {isFullYearImported
+                ? `Measured 24-Hour ${curveDayType === 'weekend' ? 'Weekend' : 'Weekday'} Load Curve`
+                : hasAnyImported
+                  ? `Measured & Extrapolated 24-Hour ${curveDayType === 'weekend' ? 'Weekend' : 'Weekday'} Load Curve`
+                  : 'Derived 24-Hour Standard Day Load Curve'}
             </h3>
             <p className="text-xs text-[#5A5F5A] mt-0.5">
-              Estimated ~{averageDailyKwh.toFixed(1)}{' '}
+              {isFullYearImported ? 'Measured' : 'Estimated'} ~{averageDailyKwh.toFixed(1)}{' '}
               <GlossaryTerm id="kw-vs-kwh">kWh</GlossaryTerm>/day average (
               {Math.round(averageDailyKwh * 365).toLocaleString()} kWh/yr).{' '}
-              <span className="font-mono-num text-[#171917] font-medium">{peakSharePct}%</span> of
-              weekday load occurs between 4 PM and 9 PM.
+              <span className="font-mono-num text-[#171917] font-medium">{peakSharePct}%</span> of{' '}
+              {hasAnyImported && curveDayType === 'weekend' ? 'weekend' : 'weekday'} winter load
+              occurs between 4 PM and 9 PM.
             </p>
           </div>
-          <div className="flex items-center gap-4 text-[11px] font-mono-num text-[#5A5F5A]">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-num text-[#5A5F5A]">
+            {hasAnyImported && (
+              <div className="inline-flex rounded border border-[#C8C3B8] bg-[#FAF9F6] p-0.5">
+                {(['weekday', 'weekend'] as const).map((dt) => (
+                  <button
+                    key={dt}
+                    type="button"
+                    onClick={() => setCurveDayType(dt)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-sans font-medium cursor-pointer transition-colors ${
+                      curveDayType === dt
+                        ? 'bg-[#171917] text-[#F5F3EE]'
+                        : 'text-[#5A5F5A] hover:text-[#171917]'
+                    }`}
+                  >
+                    {dt === 'weekday' ? 'Weekday' : 'Weekend'}
+                  </button>
+                ))}
+              </div>
+            )}
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-0.5 bg-[#171917] inline-block" /> Winter weekday
+              <span className="w-3 h-0.5 bg-[#171917] inline-block" /> Jan{' '}
+              {hasAnyImported ? (janIsMeasured ? '(measured)' : '(est.)') : 'weekday'}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-0.5 bg-[#C45514] inline-block" /> Summer weekday
+              <span className="w-3 h-0.5 bg-[#C45514] inline-block" /> Jul{' '}
+              {hasAnyImported ? (julIsMeasured ? '(measured)' : '(est.)') : 'weekday'}
             </span>
           </div>
         </div>
@@ -1054,7 +1199,12 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
                         {pt.intervalLabel}
                       </div>
                       <div className="flex items-center justify-between gap-4 text-[#171917]">
-                        <span>Winter weekday</span>
+                        <span>
+                          Jan{' '}
+                          {hasAnyImported
+                            ? `${curveDayType} (${janIsMeasured ? 'measured' : 'est.'})`
+                            : 'weekday'}
+                        </span>
                         <span className="font-semibold">
                           {pt.winterKw.toFixed(2)} kW
                           {pt.winterEvKw > 0.05 && (
@@ -1066,7 +1216,12 @@ export const HouseholdQuestionnaire: React.FC<HouseholdQuestionnaireProps> = Rea
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-4 text-[#C45514]">
-                        <span>Summer weekday</span>
+                        <span>
+                          Jul{' '}
+                          {hasAnyImported
+                            ? `${curveDayType} (${julIsMeasured ? 'measured' : 'est.'})`
+                            : 'weekday'}
+                        </span>
                         <span className="font-semibold">
                           {pt.summerKw.toFixed(2)} kW
                           {pt.summerEvKw > 0.05 && (

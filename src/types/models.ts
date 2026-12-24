@@ -200,6 +200,11 @@ export type WaterHeaterType = 'gas-propane' | 'electric-tank' | 'heat-pump-water
 export type EvChargingSchedule = 'none' | 'overnight' | 'evening-peak' | 'midday-solar'
 export type EvVehicleClass = 'sedan' | 'suv' | 'truck' | 'phev' | 'custom'
 export type HumidifierType = 'none' | 'evaporative' | 'steam'
+export type HomeEnvelopeEfficiency =
+  | 'drafty-older'
+  | 'average'
+  | 'well-insulated'
+  | 'high-performance'
 export type BatteryBackupBufferMode = 'hours' | 'kwh'
 
 export interface EvVehicleProfile {
@@ -228,6 +233,8 @@ export interface EvVehicleProfile {
 
 export interface HouseholdProfile {
   homeSizeSqFt: number
+  /** Building thermal envelope / insulation & air-sealing tier (default: 'average') */
+  homeEnvelope?: HomeEnvelopeEfficiency
   householdSize: number
   occupancy: OccupancyPattern
   heating: HeatingType
@@ -261,6 +268,79 @@ export interface HouseholdProfile {
   batteryReservePct: number
 }
 
+export type ImportedLoadSourceType =
+  | 'green-button-xml'
+  | 'utility-csv'
+  | 'inverter-csv'
+  | 'custom-csv'
+
+/**
+ * Normalized, client-side imported historical electricity load telemetry
+ * parsed from Green Button ESPI XML, utility interval CSVs, or inverter/battery CSVs.
+ * Compact (~45 KB JSON) so it persists cleanly in localStorage and .json project exports.
+ */
+export interface ImportedLoadTelemetry {
+  sourceType: ImportedLoadSourceType
+  sourceLabel: string
+  fileNames: string[]
+  /** Detected interval granularity in minutes (e.g. 5, 15, 30, 60) */
+  intervalMinutes: number
+  /** Total valid electric interval readings ingested across all files */
+  readingCount: number
+  /** Earliest reading date (YYYY-MM-DD) */
+  dateRangeStartIso: string
+  /** Latest reading date (YYYY-MM-DD) */
+  dateRangeEndIso: string
+  /** Calendar month coverage flags (length 12; true when month has >=14 measured days) */
+  measuredMonths: boolean[]
+  /** Number of unique measured calendar days per month (length 12) */
+  measuredDaysByMonth: number[]
+  /** Full-month measured consumption (kWh) per month, or null when month is unmeasured */
+  monthlyMeasuredKwh: Array<number | null>
+  /**
+   * Calendar-aligned 365-day (8,760-hour) hourly load in kW (rounded to 3 decimals).
+   * Measured months contain exact historical day-by-day replay; unmeasured months are 0
+   * and dynamically filled via Step 01 scaled extrapolation.
+   */
+  hourlyLoadKw8760: number[]
+  /**
+   * Real calendar day-of-week (0=Sun..6=Sat) for each of the 365 calendar days in `hourlyLoadKw8760`,
+   * preserving exact historical weekday/weekend alignment with TOU tariffs on measured days.
+   */
+  dayOfWeekByDay365?: number[]
+  /** Average 24-hour weekday load curve (kW) per measured month, or null if unmeasured */
+  weekdayProfileByMonth: Array<number[] | null>
+  /** Average 24-hour weekend load curve (kW) per measured month, or null if unmeasured */
+  weekendProfileByMonth: Array<number[] | null>
+  /** Highest measured sub-hourly (or hourly) load (kW) per measured month, or null if unmeasured */
+  measuredPeakKwByMonth: Array<number | null>
+  /** Per-month measured 15-min peak-to-hourly burst ratio (clamped 1.0–2.2; fallback 1.18) */
+  burstRatio15MinByMonth: number[]
+  /** Per-month measured 30-min peak-to-hourly burst ratio (clamped 1.0–1.8; fallback 1.08) */
+  burstRatio30MinByMonth: number[]
+  /** Measured overnight baseload (P25 of 1–5 AM hourly kW) used to calibrate Outage Backup reserve */
+  overnightBaseloadKw: number
+  /** True when negative net readings or utility Received/Export energy was detected */
+  hasSolarExportsDetected: boolean
+  /** Count of negative net-export intervals clamped to 0 kWh */
+  clampedExportIntervals: number
+  /** Total detected exported solar energy (kWh) in net-metered utility files */
+  exportedKwhDetected: number
+}
+
+export interface CsvColumnMapping {
+  /** Column index for date or combined date-time timestamp */
+  dateColumnIndex: number
+  /** Optional column index for separate start time (null when dateColumnIndex includes time) */
+  timeColumnIndex: number | null
+  /** Column index for electric usage or power values */
+  valueColumnIndex: number
+  /** Units of the value column */
+  units: 'kwh' | 'wh' | 'kw' | 'w'
+  /** Row index (0-based in raw CSV lines) containing the column headers */
+  headerRowIndex: number
+}
+
 export interface MonthlyClimateData {
   month: number // 0 = Jan .. 11 = Dec
   monthName: string
@@ -274,6 +354,8 @@ export interface MonthlyClimateData {
   avgLowTempC?: number
   /** Monthly mean 10m wind speed (m/s) for Faiman thermal cooling */
   avgWindMs?: number
+  /** Monthly 24-hour mean outdoor relative humidity (0–100%) for latent cooling & humidity loads */
+  avgRelativeHumidityPct?: number
   /** Monthly mean snowfall accumulation (cm) for tilt-based snow-cover loss modeling */
   snowfallCm?: number
   source: 'open-meteo' | 'regional-default' | 'custom'
@@ -301,6 +383,8 @@ export interface SiteWeatherProfile {
   hourlyDhiWm2: Float32Array
   /** 8,760-hour ambient air temperature at 2m (°C) */
   hourlyTempC: Float32Array
+  /** 8,760-hour outdoor relative humidity at 2m (0–100%) */
+  hourlyRelativeHumidityPct?: Float32Array
   /** 8,760-hour wind speed at 10m (m/s) */
   hourlyWindMs: Float32Array
   /** 8,760-hour snowfall accumulation (cm/hr) */
@@ -311,12 +395,16 @@ export interface SiteWeatherProfile {
   dailyMeanTempC: Float32Array
   /** 365-day daily max ambient temperature (°C) for weather-coupled afternoon cooling scaling */
   dailyMaxTempC: Float32Array
+  /** 365-day daily mean outdoor relative humidity (0–100%) for weather-coupled latent HVAC scaling */
+  dailyMeanRelativeHumidityPct?: Float32Array
   /** Baseline Open-Meteo monthly effective cloud cover (%) prior to any user Step 04 overrides */
   baselineCloudCoverPct: number[]
   /** Total annual snowfall in the synthesized TMY (cm/yr) */
   annualSnowfallCm: number
   /** Mean 10m wind speed across the synthesized TMY (m/s) */
   annualAvgWindMs: number
+  /** Mean outdoor relative humidity across the synthesized TMY (%) */
+  annualAvgRelativeHumidityPct?: number
 }
 
 export interface PlacedPanel {

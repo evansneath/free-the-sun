@@ -12,6 +12,7 @@ import type {
   GridConnectionMode,
   HourlySimulationPoint,
   HouseholdProfile,
+  ImportedLoadTelemetry,
   MonthSimulationResult,
   MonthlyClimateData,
   RatePeriod,
@@ -22,7 +23,12 @@ import type {
   SolarPanelSpec,
   UsageBlockTier,
 } from '../types/models'
-import { getMonthlyHourlyLoadKw, resolveBatteryBackupReserve } from './loadProfile'
+import {
+  computeDewPointC,
+  getHomeEnvelopeSpec,
+  getMonthlyHourlyLoadKw,
+  resolveBatteryBackupReserve,
+} from './loadProfile'
 
 /**
  * 0-indexed day-of-year indices (in a 365-day calendar year) for the 6 standard US utility
@@ -226,6 +232,11 @@ interface DaySimInput {
   hourlyEvKw?: number[] | Float32Array
   /** Peak appliance coincidence spike factor on the worst demand evening of the month */
   demandWindowSpikeFactor?: number
+  /**
+   * Measured sub-hourly burst ratio (e.g. 15-min or 30-min peak / 60-min average) for imported
+   * interval telemetry; scales ONLY the single highest net-deficit demand hour without synthetic spikes.
+   */
+  measuredDemandBurstFactor?: number
   /** Optional precomputed 24-hour rate periods for high-speed 365-day runs */
   precomputedPeriods?: RatePeriod[]
   /** Optional precomputed 24-hour demand flags for high-speed 365-day runs */
@@ -276,6 +287,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
     gridMode = 'grid-tied',
     initialSocKwh,
     demandWindowSpikeFactor = 1.0,
+    measuredDemandBurstFactor,
     precomputedPeriods,
     precomputedDemandFlags,
     periodIndexByHour,
@@ -324,10 +336,30 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
   }
 
   // Build effective hourly load:
-  // When simulating the monthly peak-demand event (demandWindowSpikeFactor > 1), apply a realistic
-  // localized coincidence spike on the highest net-deficit demand hour (plus 35% shoulder on adjacent hours)
-  // rather than artificially multiplying all 24 hours of load!
-  if (demandWindowSpikeFactor > 1.0 && hasDemandChargeToday) {
+  // 1) For imported interval telemetry on a measured month, apply ONLY the measured sub-hourly
+  //    burst ratio (e.g. 15-min or 30-min peak / hourly average) to the worst net-deficit demand hour.
+  // 2) For synthetic household profiles (demandWindowSpikeFactor > 1), apply a localized appliance
+  //    coincidence spike on the highest net-deficit demand hour (plus 35% shoulder on adjacent hours).
+  if (
+    measuredDemandBurstFactor !== undefined &&
+    measuredDemandBurstFactor > 1.0 &&
+    hasDemandChargeToday
+  ) {
+    let worstHour = -1
+    let worstNetDeficit = -Infinity
+    for (let h = 0; h < 24; h++) {
+      if (demandFlags[h]) {
+        const netDef = SCRATCH_LOAD[h] - (hourlySolarKw[h] ?? 0)
+        if (netDef > worstNetDeficit) {
+          worstNetDeficit = netDef
+          worstHour = h
+        }
+      }
+    }
+    if (worstHour >= 0) {
+      SCRATCH_LOAD[worstHour] = (hourlyLoadKw[worstHour] ?? 0) * measuredDemandBurstFactor
+    }
+  } else if (demandWindowSpikeFactor > 1.0 && hasDemandChargeToday) {
     const intervalMinutes = plan.demandCharge?.intervalMinutes ?? 60
     const intervalMult = intervalMinutes <= 15 ? 1.18 : intervalMinutes <= 30 ? 1.08 : 1.0
     const peakMult = demandWindowSpikeFactor * intervalMult
@@ -1102,25 +1134,42 @@ export function buildWeatherCoupledDailyLoadMultipliers(
 ): Float32Array {
   const mults = new Float32Array(365)
   const sizeFactor = Math.max(0.5, Math.min(4.0, profile.homeSizeSqFt / 2000))
+  const envelope = getHomeEnvelopeSpec(profile.homeEnvelope)
 
   // Heating sensitivity per Heating Degree Day (°C below 18°C) relative to household baseload
-  let heatSens = 0.015
+  let heatSens = 0.015 * envelope.heatingMult
   if (profile.heatingUnits > 0) {
-    if (profile.heating === 'electric-resistance') heatSens = 0.13 * Math.sqrt(sizeFactor)
-    else if (profile.heating === 'electric-heat-pump') heatSens = 0.075 * Math.sqrt(sizeFactor)
-    else if (profile.heating === 'dual-fuel') heatSens = 0.035 * Math.sqrt(sizeFactor)
-    else if (profile.heating === 'gas-propane') heatSens = 0.012
+    if (profile.heating === 'electric-resistance') {
+      heatSens = 0.13 * Math.sqrt(sizeFactor) * envelope.heatingMult
+    } else if (profile.heating === 'electric-heat-pump') {
+      heatSens = 0.075 * Math.sqrt(sizeFactor) * envelope.heatingMult
+    } else if (profile.heating === 'dual-fuel') {
+      heatSens = 0.035 * Math.sqrt(sizeFactor) * envelope.heatingMult
+    } else if (profile.heating === 'gas-propane') {
+      heatSens = 0.012 * envelope.heatingMult
+    }
   }
-  if (profile.wholeHouseHumidifier === 'steam') heatSens += 0.018
+  if (profile.wholeHouseHumidifier === 'steam') {
+    heatSens += 0.018 * envelope.infiltrationFactor
+  }
 
   // Cooling sensitivity per Cooling Degree Day (°C above threshold)
   let coolSens = 0
   if (profile.coolingUnits > 0 && profile.cooling !== 'none') {
-    if (profile.cooling === 'central-ac') coolSens = 0.11 * Math.sqrt(sizeFactor)
-    else if (profile.cooling === 'mini-split') coolSens = 0.075 * Math.sqrt(sizeFactor)
-    else if (profile.cooling === 'swamp-cooler') coolSens = 0.03
+    if (profile.cooling === 'central-ac') {
+      coolSens = 0.11 * Math.sqrt(sizeFactor) * envelope.coolingMult
+    } else if (profile.cooling === 'mini-split') {
+      coolSens = 0.075 * Math.sqrt(sizeFactor) * envelope.coolingMult
+    } else if (profile.cooling === 'swamp-cooler') {
+      coolSens = 0.03 * envelope.coolingMult
+    }
   }
-  if (profile.hasWholeHouseDehumidifier) coolSens += 0.02
+  const dehumSens = profile.hasWholeHouseDehumidifier ? 0.025 * envelope.infiltrationFactor : 0
+  if (profile.hasWholeHouseDehumidifier) {
+    coolSens += 0.02 * envelope.infiltrationFactor
+  }
+
+  const dailyRh = siteWeather.dailyMeanRelativeHumidityPct
 
   for (let m = 0; m < 12; m++) {
     const days = DAYS_IN_MONTH[m]
@@ -1147,9 +1196,19 @@ export function buildWeatherCoupledDailyLoadMultipliers(
       const tMax = siteWeather.dailyMaxTempC[dayIdx] ?? tMean + 7
       const hdd = Math.max(0, 18.0 - tMean)
       const cdd = Math.max(Math.max(0, tMean - 18.3), Math.max(0, tMax - 23.0) * 0.55)
+      // Daily outdoor dew-point latent cooling & dehumidifier drive on muggy days
+      let latentBonus = 0
+      if (dailyRh && (coolSens > 0 || dehumSens > 0)) {
+        const rhToday = dailyRh[dayIdx]
+        if (rhToday > 0) {
+          const dewC = computeDewPointC(tMean, rhToday)
+          const excessDew = Math.max(0, dewC - 13)
+          latentBonus = (coolSens * 0.35 + dehumSens) * excessDew
+        }
+      }
       // Subtle +5% indoor lighting/occupancy lift on heavily overcast days
       const cloudBoost = dayGhi[d] < meanDayGhi * 0.55 ? 0.05 : 0
-      const w = 1.0 + heatSens * hdd + coolSens * cdd + cloudBoost
+      const w = 1.0 + heatSens * hdd + coolSens * cdd + latentBonus + cloudBoost
       raw[d] = w
       rawSum += w
     }
@@ -1209,6 +1268,8 @@ export function evaluateRatePlan(params: {
   gridMode?: GridConnectionMode
   /** Optional 8,760-hour Open-Meteo TMY weather for continuous 365-day simulation */
   siteWeather?: SiteWeatherProfile
+  /** Optional client-side imported Green Button / interval load telemetry for direct 8,760-hr replay */
+  importedLoad?: ImportedLoadTelemetry | null
   /** Internal optimization: skip building 24-hour chart series during recommender candidate sweeps */
   skipChartCurves?: boolean
   /** Internal optimization: build Standard Day unmet metrics without Storm Day chart re-simulation */
@@ -1226,6 +1287,7 @@ export function evaluateRatePlan(params: {
     climate,
     gridMode = 'grid-tied',
     siteWeather,
+    importedLoad,
     skipChartCurves = false,
     skipStormCharts = false,
   } = params
@@ -1241,7 +1303,14 @@ export function evaluateRatePlan(params: {
     householdProfile,
     monthlyUsageKwh,
     totalBatteryCapacityKwh,
+    importedLoad,
   })
+
+  const hasImported8760 = Boolean(
+    importedLoad && importedLoad.hourlyLoadKw8760.length === HOURS_PER_YEAR,
+  )
+  const isMonthMeasured = (m: number): boolean =>
+    Boolean(hasImported8760 && importedLoad!.measuredMonths[m])
 
   const effectiveReservePct = isOffGrid
     ? Math.max(
@@ -1358,6 +1427,14 @@ export function evaluateRatePlan(params: {
 
     const fillDayBuffers = (dayIdx: number, monthIdx: number, isWeekend: boolean) => {
       const baseHour = dayIdx * 24
+      if (isMonthMeasured(monthIdx) && importedLoad) {
+        const src8760 = importedLoad.hourlyLoadKw8760
+        for (let h = 0; h < 24; h++) {
+          daySolarBuf[h] = hourlySolarKw8760[baseHour + h]
+          dayLoadBuf[h] = Math.max(0, src8760[baseHour + h] ?? 0)
+        }
+        return
+      }
       const baseLoadArr = isWeekend ? monthlyLoads[monthIdx].sundayKw : monthlyLoads[monthIdx].weekdayKw
       const baseEvArr = isWeekend ? monthlyLoads[monthIdx].sundayEvKw : monthlyLoads[monthIdx].weekdayEvKw
       const mult = dailyLoadMults[dayIdx]
@@ -1370,8 +1447,12 @@ export function evaluateRatePlan(params: {
 
     // 10-day late-December warm-up so Jan 1 begins with realistic winter midnight SoC
     if (batteryUnits > 0) {
+      const decMeasured = isMonthMeasured(11)
       for (let d = 355; d < 365; d++) {
-        const dow = (d + 1) % 7
+        const dow =
+          decMeasured && importedLoad?.dayOfWeekByDay365?.length === 365
+            ? importedLoad.dayOfWeekByDay365[d]
+            : (d + 1) % 7
         const dayTypeIdx = dow === 0 ? 0 : dow === 6 ? 2 : 1
         fillDayBuffers(d, 11, dow === 0 || dow === 6)
         const warm = simulateDay({
@@ -1426,9 +1507,13 @@ export function evaluateRatePlan(params: {
       let worstDemandStartSoc = runningSoc
       let worstDemandDeficit = -Infinity
 
+      const monthMeasured = isMonthMeasured(m)
       for (let d = 0; d < days; d++) {
         const dayIdx = startDay + d
-        const rawDow = (dayIdx + 1) % 7 // 0=Sun, 1..5=Mon..Fri, 6=Sat
+        const rawDow =
+          monthMeasured && importedLoad?.dayOfWeekByDay365?.length === 365
+            ? importedLoad.dayOfWeekByDay365[dayIdx]
+            : (dayIdx + 1) % 7 // 0=Sun, 1..5=Mon..Fri, 6=Sat
         const isHolidayOffPeak =
           !isOffGrid && Boolean(plan.holidayOffPeak) && US_UTILITY_HOLIDAY_DAY_INDICES.has(dayIdx)
         const dow = isHolidayOffPeak ? 0 : rawDow
@@ -1521,29 +1606,65 @@ export function evaluateRatePlan(params: {
       // Peak monthly demand-charge coincidence event on the actual worst demand-window weather day
       let peakDemandKw = maxObservedDemandKw
       if (!isOffGrid && plan.demandCharge) {
-        const dTypeIdx = worstDemandDow === 0 ? 0 : worstDemandDow === 6 ? 2 : 1
-        fillDayBuffers(worstDemandDayIdx, m, worstDemandIsWeekend)
-        const peakEventSim = simulateDay({
-          plan,
-          month: m,
-          dayOfWeek: worstDemandDow,
-          hourlySolarKw: daySolarBuf,
-          hourlyLoadKw: dayLoadBuf,
-          hourlyEvKw: worstDemandIsWeekend ? monthlyLoads[m].sundayEvKw : monthlyLoads[m].weekdayEvKw,
-          batterySpec,
-          batteryUnits,
-          reservePct: effectiveReservePct,
-          gridMode,
-          initialSocKwh: worstDemandStartSoc,
-          demandWindowSpikeFactor: monthlyLoads[m].peakSpikeFactor,
-          precomputedPeriods: cachedPeriods[m][dTypeIdx],
-          precomputedDemandFlags: cachedDemandFlags[m][dTypeIdx],
-          periodIndexByHour: cachedPeriodIndices[m][dTypeIdx],
-          outImportByPeriod: dummyPeriodImp,
-          outExportByPeriod: dummyPeriodExp,
-          includeHourlyPoints: false,
-        })
-        peakDemandKw = Math.max(maxObservedDemandKw, peakEventSim.maxDemandWindowImportKw)
+        if (monthMeasured && importedLoad) {
+          // Measured 8,760-hr replay already captures real day-to-day load peaks across all days;
+          // apply only the measured sub-hourly burst ratio for 15-min or 30-min demand billing.
+          const intervalMin = plan.demandCharge.intervalMinutes ?? 60
+          const burstFactor =
+            intervalMin <= 15
+              ? (importedLoad.burstRatio15MinByMonth[m] ?? 1.18)
+              : intervalMin <= 30
+                ? (importedLoad.burstRatio30MinByMonth[m] ?? 1.08)
+                : 1.0
+          if (burstFactor > 1.001) {
+            const dTypeIdx = worstDemandDow === 0 ? 0 : worstDemandDow === 6 ? 2 : 1
+            fillDayBuffers(worstDemandDayIdx, m, worstDemandIsWeekend)
+            const peakEventSim = simulateDay({
+              plan,
+              month: m,
+              dayOfWeek: worstDemandDow,
+              hourlySolarKw: daySolarBuf,
+              hourlyLoadKw: dayLoadBuf,
+              batterySpec,
+              batteryUnits,
+              reservePct: effectiveReservePct,
+              gridMode,
+              initialSocKwh: worstDemandStartSoc,
+              measuredDemandBurstFactor: burstFactor,
+              precomputedPeriods: cachedPeriods[m][dTypeIdx],
+              precomputedDemandFlags: cachedDemandFlags[m][dTypeIdx],
+              periodIndexByHour: cachedPeriodIndices[m][dTypeIdx],
+              outImportByPeriod: dummyPeriodImp,
+              outExportByPeriod: dummyPeriodExp,
+              includeHourlyPoints: false,
+            })
+            peakDemandKw = Math.max(maxObservedDemandKw, peakEventSim.maxDemandWindowImportKw)
+          }
+        } else {
+          const dTypeIdx = worstDemandDow === 0 ? 0 : worstDemandDow === 6 ? 2 : 1
+          fillDayBuffers(worstDemandDayIdx, m, worstDemandIsWeekend)
+          const peakEventSim = simulateDay({
+            plan,
+            month: m,
+            dayOfWeek: worstDemandDow,
+            hourlySolarKw: daySolarBuf,
+            hourlyLoadKw: dayLoadBuf,
+            hourlyEvKw: worstDemandIsWeekend ? monthlyLoads[m].sundayEvKw : monthlyLoads[m].weekdayEvKw,
+            batterySpec,
+            batteryUnits,
+            reservePct: effectiveReservePct,
+            gridMode,
+            initialSocKwh: worstDemandStartSoc,
+            demandWindowSpikeFactor: monthlyLoads[m].peakSpikeFactor,
+            precomputedPeriods: cachedPeriods[m][dTypeIdx],
+            precomputedDemandFlags: cachedDemandFlags[m][dTypeIdx],
+            periodIndexByHour: cachedPeriodIndices[m][dTypeIdx],
+            outImportByPeriod: dummyPeriodImp,
+            outExportByPeriod: dummyPeriodExp,
+            includeHourlyPoints: false,
+          })
+          peakDemandKw = Math.max(maxObservedDemandKw, peakEventSim.maxDemandWindowImportKw)
+        }
       }
 
       // Build clean 24-hour chart series (skipped during internal Grid-Tied candidate screening)
@@ -1553,12 +1674,21 @@ export function evaluateRatePlan(params: {
       let stormSundayHourly: HourlySimulationPoint[] = []
 
       if (!skipChartCurves) {
+        const repWeekdayLoad =
+          monthMeasured && importedLoad?.weekdayProfileByMonth[m]
+            ? importedLoad.weekdayProfileByMonth[m]!
+            : monthlyLoads[m].weekdayKw
+        const repSundayLoad =
+          monthMeasured && (importedLoad?.weekendProfileByMonth[m] || importedLoad?.weekdayProfileByMonth[m])
+            ? (importedLoad!.weekendProfileByMonth[m] ?? importedLoad!.weekdayProfileByMonth[m]!)
+            : monthlyLoads[m].sundayKw
+
         const wdRep = simulateDay({
           plan,
           month: m,
           dayOfWeek: 3,
           hourlySolarKw: monthlyHourlySolarKw[m],
-          hourlyLoadKw: monthlyLoads[m].weekdayKw,
+          hourlyLoadKw: repWeekdayLoad,
           batterySpec,
           batteryUnits,
           reservePct: effectiveReservePct,
@@ -1571,7 +1701,7 @@ export function evaluateRatePlan(params: {
           month: m,
           dayOfWeek: 0,
           hourlySolarKw: monthlyHourlySolarKw[m],
-          hourlyLoadKw: monthlyLoads[m].sundayKw,
+          hourlyLoadKw: repSundayLoad,
           batterySpec,
           batteryUnits,
           reservePct: effectiveReservePct,
@@ -1651,13 +1781,30 @@ export function evaluateRatePlan(params: {
       const saturdayDays = days / 7
       const sundayDays = days / 7
 
-      const { weekdayKw, sundayKw, weekdayEvKw, peakSpikeFactor } = getMonthlyHourlyLoadKw(
+      const syntheticLoad = getMonthlyHourlyLoadKw(
         householdProfile,
         m,
         monthlyUsageKwh[m] ?? 800,
         days,
         climate[m]?.avgTempC,
       )
+      const monthMeasured = Boolean(isMonthMeasured(m) && importedLoad?.weekdayProfileByMonth[m])
+      let weekdayKw = syntheticLoad.weekdayKw
+      let sundayKw = syntheticLoad.sundayKw
+      const weekdayEvKw = monthMeasured ? undefined : syntheticLoad.weekdayEvKw
+      const peakSpikeFactor = syntheticLoad.peakSpikeFactor
+
+      if (monthMeasured && importedLoad?.weekdayProfileByMonth[m]) {
+        const wdProf = importedLoad.weekdayProfileByMonth[m]!
+        const weProf = importedLoad.weekendProfileByMonth[m] ?? wdProf
+        const rawBlend =
+          wdProf.reduce((s, v) => s + v, 0) * (weekdayDays + holidayDays) +
+          weProf.reduce((s, v) => s + v, 0) * (saturdayDays + sundayDays)
+        const targetKwh = monthlyUsageKwh[m] ?? rawBlend
+        const scale = rawBlend > 0.01 ? targetKwh / rawBlend : 1
+        weekdayKw = wdProf.map((v) => v * scale)
+        sundayKw = weProf.map((v) => v * scale)
+      }
 
       // Standard representative day curves (used for the 24-hour Simulated Standard Day chart)
       const weekdaySim = simulateDay({
@@ -1921,20 +2068,50 @@ export function evaluateRatePlan(params: {
       // Simulate the single highest peak-demand event of the month (grid-connected plans only)
       let peakDemandKw = 0
       if (!isOffGrid && plan.demandCharge) {
-        const peakEventSim = simulateDay({
-          plan,
-          month: m,
-          dayOfWeek: 3,
-          hourlySolarKw: monthlyHourlySolarKw[m].map((v) => v * Math.min(1, solDisturbedMult + 0.15)),
-          hourlyLoadKw: weekdayKw,
-          hourlyEvKw: weekdayEvKw,
-          batterySpec,
-          batteryUnits,
-          reservePct: effectiveReservePct,
-          gridMode,
-          demandWindowSpikeFactor: peakSpikeFactor,
-        })
-        peakDemandKw = peakEventSim.maxDemandWindowImportKw
+        if (monthMeasured && importedLoad) {
+          const avgPeakHr = Math.max(0.1, ...weekdayKw)
+          const measuredPeak = importedLoad.measuredPeakKwByMonth[m] ?? avgPeakHr
+          const intervalMin = plan.demandCharge.intervalMinutes ?? 60
+          const subHrBurst =
+            intervalMin <= 15
+              ? (importedLoad.burstRatio15MinByMonth[m] ?? 1.18)
+              : intervalMin <= 30
+                ? (importedLoad.burstRatio30MinByMonth[m] ?? 1.08)
+                : 1.0
+          // Combine measured peak-to-average day ratio without double-counting sub-hourly burst
+          const measuredBurst = Math.max(
+            subHrBurst,
+            Math.min(2.6, measuredPeak / avgPeakHr),
+          )
+          const peakEventSim = simulateDay({
+            plan,
+            month: m,
+            dayOfWeek: 3,
+            hourlySolarKw: monthlyHourlySolarKw[m].map((v) => v * Math.min(1, solDisturbedMult + 0.15)),
+            hourlyLoadKw: weekdayKw,
+            batterySpec,
+            batteryUnits,
+            reservePct: effectiveReservePct,
+            gridMode,
+            measuredDemandBurstFactor: measuredBurst,
+          })
+          peakDemandKw = peakEventSim.maxDemandWindowImportKw
+        } else {
+          const peakEventSim = simulateDay({
+            plan,
+            month: m,
+            dayOfWeek: 3,
+            hourlySolarKw: monthlyHourlySolarKw[m].map((v) => v * Math.min(1, solDisturbedMult + 0.15)),
+            hourlyLoadKw: weekdayKw,
+            hourlyEvKw: weekdayEvKw,
+            batterySpec,
+            batteryUnits,
+            reservePct: effectiveReservePct,
+            gridMode,
+            demandWindowSpikeFactor: peakSpikeFactor,
+          })
+          peakDemandKw = peakEventSim.maxDemandWindowImportKw
+        }
       }
 
       const importByPeriodKwh: Record<string, number> = {}

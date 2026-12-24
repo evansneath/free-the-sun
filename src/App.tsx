@@ -61,8 +61,8 @@ import {
 import { analyzeRoofPlanes } from './engine/geometry'
 import {
   DEFAULT_HOUSEHOLD_PROFILE,
-  estimateMonthlyUsageFromProfile,
   getEffectiveEvVehicles,
+  resolveEffectiveLoadData,
 } from './engine/loadProfile'
 import {
   computeSystemRecommendation,
@@ -73,6 +73,7 @@ import type {
   FinancingOptions,
   GridConnectionMode,
   HouseholdProfile,
+  ImportedLoadTelemetry,
   LatLng,
   MonthlyClimateData,
   RoofPlane,
@@ -251,11 +252,14 @@ export const App: React.FC = () => {
     }
   }, [location.lat, location.lng])
 
-  // Step 1: Household Load Questionnaire
+  // Step 1: Household Load Questionnaire + Optional Client-Side Green Button / Interval Telemetry
   const [householdProfile, setHouseholdProfile] = useState<HouseholdProfile>(() => ({
     ...DEFAULT_HOUSEHOLD_PROFILE,
     ...(saved?.householdProfile ?? {}),
   }))
+  const [importedLoad, setImportedLoad] = useState<ImportedLoadTelemetry | null>(
+    () => saved?.importedLoad ?? null,
+  )
 
   // Step 2: Roof Planes
   const [planes, setPlanes] = useState<RoofPlane[]>(
@@ -263,16 +267,28 @@ export const App: React.FC = () => {
   )
   const [selectedPlaneId, setSelectedPlaneId] = useState<string | null>(() => planes[0]?.id ?? null)
 
-  // Step 4: Monthly kWh Usage — automatically derived from Step 01 Home Profile + Local Weather,
-  // unless user explicitly enters custom utility bill numbers!
-  const derivedUsageBreakdown = useMemo(
-    () => estimateMonthlyUsageFromProfile(householdProfile, climate),
-    [householdProfile, climate],
-  )
+  // Step 4: Monthly kWh Usage — authoritative merge of imported telemetry, Step 01 profile,
+  // and optional manual monthly overrides (full-year when no import, per-month for partial import).
   const [customMonthlyUsageKwh, setCustomMonthlyUsageKwh] = useState<number[] | null>(() =>
     saved?.usageCustomized ? saved.monthlyUsageKwh : null,
   )
-  const monthlyUsageKwh = customMonthlyUsageKwh ?? derivedUsageBreakdown.monthlyKwh
+  const [customMonthlyOverridesByMonth, setCustomMonthlyOverridesByMonth] = useState<
+    Array<number | null> | null
+  >(() => saved?.customMonthlyOverridesByMonth ?? null)
+
+  const resolvedLoadData = useMemo(
+    () =>
+      resolveEffectiveLoadData({
+        householdProfile,
+        climate,
+        importedLoad,
+        customMonthlyUsageKwh,
+        customMonthlyOverridesByMonth,
+      }),
+    [householdProfile, climate, importedLoad, customMonthlyUsageKwh, customMonthlyOverridesByMonth],
+  )
+  const derivedUsageBreakdown = resolvedLoadData.derivedBreakdown
+  const monthlyUsageKwh = resolvedLoadData.monthlyUsageKwh
 
   // Step 5: Editable Solar Panel & Home Battery Specs
   const [panelSpec, setPanelSpec] = useState<SolarPanelSpec>(() => ({
@@ -379,8 +395,10 @@ export const App: React.FC = () => {
         currentRatePlanId,
         gridConnectionMode,
         householdProfile,
+        importedLoad,
         monthlyUsageKwh,
         usageCustomized: customMonthlyUsageKwh !== null,
+        customMonthlyOverridesByMonth,
         customClimate,
         panelSpec,
         batterySpec,
@@ -407,8 +425,10 @@ export const App: React.FC = () => {
     currentRatePlanId,
     gridConnectionMode,
     householdProfile,
+    importedLoad,
     monthlyUsageKwh,
     customMonthlyUsageKwh,
+    customMonthlyOverridesByMonth,
     customClimate,
     panelSpec,
     batterySpec,
@@ -466,6 +486,7 @@ export const App: React.FC = () => {
   const deferredBatterySpec = useDeferredValue(batterySpec)
   const deferredClimate = useDeferredValue(climate)
   const deferredHouseholdProfile = useDeferredValue(householdProfile)
+  const deferredImportedLoad = useDeferredValue(importedLoad)
   const deferredMonthlyUsageKwh = useDeferredValue(monthlyUsageKwh)
   const deferredTaxCreditPct = useDeferredValue(taxCreditPct)
   const deferredSolarFlatRebateUsd = useDeferredValue(solarFlatRebateUsd)
@@ -513,6 +534,7 @@ export const App: React.FC = () => {
         monthlyUsageKwh: deferredMonthlyUsageKwh,
         climate: deferredClimate,
         siteWeather,
+        importedLoad: deferredImportedLoad,
         taxCreditPct: deferredTaxCreditPct,
         solarFlatRebateUsd: deferredSolarFlatRebateUsd,
         batteryFlatRebateUsd: deferredBatteryFlatRebateUsd,
@@ -533,6 +555,7 @@ export const App: React.FC = () => {
       deferredMonthlyUsageKwh,
       deferredClimate,
       siteWeather,
+      deferredImportedLoad,
       deferredTaxCreditPct,
       deferredSolarFlatRebateUsd,
       deferredBatteryFlatRebateUsd,
@@ -548,6 +571,31 @@ export const App: React.FC = () => {
   const handleOpenRateManager = useCallback(() => setShowRateManager(true), [])
   const handleOpenEvManager = useCallback(() => setShowEvManager(true), [])
   const handleResetToDerivedUsage = useCallback(() => setCustomMonthlyUsageKwh(null), [])
+  const handleResetPartialOverrides = useCallback(
+    () => setCustomMonthlyOverridesByMonth(null),
+    [],
+  )
+  const handleChangeSingleMonthOverride = useCallback((monthIdx: number, kwh: number) => {
+    setCustomMonthlyOverridesByMonth((prev) => {
+      const next = prev ? [...prev] : new Array<number | null>(12).fill(null)
+      next[monthIdx] = Math.max(0, Math.round(kwh))
+      return next
+    })
+  }, [])
+  const handleChangeImportedLoad = useCallback((next: ImportedLoadTelemetry | null) => {
+    setImportedLoad(next)
+    if (next === null) {
+      setCustomMonthlyOverridesByMonth(null)
+    } else {
+      // Clear overrides on months that are now directly measured by imported data
+      setCustomMonthlyOverridesByMonth((prev) => {
+        if (!prev) return null
+        const cleaned = prev.map((v, idx) => (next.measuredMonths[idx] ? null : v))
+        return cleaned.some((v) => v !== null) ? cleaned : null
+      })
+    }
+  }, [])
+  const handleJumpToStep1 = useCallback(() => snapToSection('step-household'), [snapToSection])
   const handleResetClimate = useCallback(() => setCustomClimate(null), [])
   const handleResetOverrides = useCallback(() => {
     setOverridePanelCount(null)
@@ -658,8 +706,10 @@ export const App: React.FC = () => {
       currentRatePlanId,
       gridConnectionMode,
       householdProfile,
+      importedLoad,
       monthlyUsageKwh,
       usageCustomized: customMonthlyUsageKwh !== null,
+      customMonthlyOverridesByMonth,
       customClimate,
       panelSpec,
       batterySpec,
@@ -694,8 +744,10 @@ export const App: React.FC = () => {
     currentRatePlanId,
     gridConnectionMode,
     householdProfile,
+    importedLoad,
     monthlyUsageKwh,
     customMonthlyUsageKwh,
+    customMonthlyOverridesByMonth,
     customClimate,
     panelSpec,
     batterySpec,
@@ -736,7 +788,9 @@ export const App: React.FC = () => {
         setCurrentRatePlanId(parsed.currentRatePlanId)
         setGridConnectionMode(parsed.gridConnectionMode ?? 'grid-tied')
         setHouseholdProfile({ ...DEFAULT_HOUSEHOLD_PROFILE, ...parsed.householdProfile })
+        setImportedLoad(parsed.importedLoad ?? null)
         setCustomMonthlyUsageKwh(parsed.usageCustomized ? parsed.monthlyUsageKwh : null)
+        setCustomMonthlyOverridesByMonth(parsed.customMonthlyOverridesByMonth ?? null)
         setCustomClimate(parsed.customClimate ?? null)
         setPanelSpec({ ...SOLAR_PANEL_PRESETS[0], ...parsed.panelSpec })
         setBatterySpec({ ...BATTERY_CATALOG[0], ...parsed.batterySpec })
@@ -783,7 +837,9 @@ export const App: React.FC = () => {
     setUserManuallyPickedProvider(false)
     setGridConnectionMode('grid-tied')
     setHouseholdProfile(DEFAULT_HOUSEHOLD_PROFILE)
+    setImportedLoad(null)
     setCustomMonthlyUsageKwh(null)
+    setCustomMonthlyOverridesByMonth(null)
     setCustomClimate(null)
     setPanelSpec({ ...SOLAR_PANEL_PRESETS[0] })
     setBatterySpec({ ...BATTERY_CATALOG[0] })
@@ -1062,16 +1118,27 @@ export const App: React.FC = () => {
               monthlyUsageKwh={monthlyUsageKwh}
               batteryModuleKwh={batterySpec.usableCapacityKwh}
               climate={climate}
+              importedLoad={importedLoad}
+              resolvedLoadData={resolvedLoadData}
               onChange={setHouseholdProfile}
+              onChangeImportedLoad={handleChangeImportedLoad}
               onOpenEvManager={handleOpenEvManager}
             />
 
             <StepFooterNav
               nextId="step-roof"
               nextLabel="Continue to 02 · Location & Roof"
-              summaryNote={`${householdProfile.homeSizeSqFt.toLocaleString()} ft² · ~${Math.round(
-                averageDailyKwh * 365,
-              ).toLocaleString()} kWh/yr est.`}
+              summaryNote={
+                resolvedLoadData.isFullYearImported
+                  ? `12/12 mo imported · ${Math.round(averageDailyKwh * 365).toLocaleString()} kWh/yr`
+                  : resolvedLoadData.isPartialYearImported
+                    ? `${resolvedLoadData.measuredMonthCount}/12 mo imported · ~${Math.round(
+                        averageDailyKwh * 365,
+                      ).toLocaleString()} kWh/yr`
+                    : `${householdProfile.homeSizeSqFt.toLocaleString()} ft² · ~${Math.round(
+                        averageDailyKwh * 365,
+                      ).toLocaleString()} kWh/yr est.`
+              }
               onNavigate={snapToSection}
             />
           </div>
@@ -1239,12 +1306,21 @@ export const App: React.FC = () => {
               monthlyUsageKwh={monthlyUsageKwh}
               derivedBreakdown={derivedUsageBreakdown}
               isUsageCustomized={customMonthlyUsageKwh !== null}
+              importedLoad={importedLoad}
+              monthlySourceByMonth={resolvedLoadData.monthlySourceByMonth}
+              extrapolationScale={resolvedLoadData.extrapolationScale}
+              isFullYearImported={resolvedLoadData.isFullYearImported}
+              isPartialYearImported={resolvedLoadData.isPartialYearImported}
+              hasPartialManualOverrides={customMonthlyOverridesByMonth !== null}
               climate={climate}
               siteWeather={siteWeather}
               climateLoading={climateLoading}
               isClimateCustomized={customClimate !== null}
               onChangeMonthlyUsage={setCustomMonthlyUsageKwh}
+              onChangeSingleMonthOverride={handleChangeSingleMonthOverride}
               onResetToDerivedUsage={handleResetToDerivedUsage}
+              onResetPartialOverrides={handleResetPartialOverrides}
+              onJumpToStep1={handleJumpToStep1}
               onChangeClimate={setCustomClimate}
               onResetClimate={handleResetClimate}
             />
@@ -1708,6 +1784,7 @@ export const App: React.FC = () => {
       currentRatePlan={currentRatePlan}
       gridMode={deferredGridConnectionMode}
       householdProfile={deferredHouseholdProfile}
+      importedLoad={deferredImportedLoad}
       rankedPlanes={rankedPlanes}
       climate={deferredClimate}
       panelSpec={deferredPanelSpec}

@@ -7,6 +7,7 @@ import type {
   FinancingOptions,
   GridConnectionMode,
   HouseholdProfile,
+  ImportedLoadTelemetry,
   MonthlyClimateData,
   RatePlan,
   RatePlanEvaluation,
@@ -115,6 +116,7 @@ function buildPhysicsCacheKey(params: {
   monthlyUsageKwh: number[]
   climate: MonthlyClimateData[]
   siteWeather?: SiteWeatherProfile
+  importedLoad?: ImportedLoadTelemetry | null
   gridMode: GridConnectionMode
 }): string {
   const {
@@ -128,6 +130,7 @@ function buildPhysicsCacheKey(params: {
     monthlyUsageKwh,
     climate,
     siteWeather,
+    importedLoad,
     gridMode,
   } = params
 
@@ -181,12 +184,15 @@ function buildPhysicsCacheKey(params: {
     ? `${hp.batteryBackupMode ?? 'pct'}:${hp.batteryBackupHours ?? ''}:${hp.batteryBackupKwh ?? ''}:${hp.batteryReservePct}`
     : '-1'
 
-  const hpSig = `${hp.homeSizeSqFt}:${hp.householdSize}:${hp.occupancy}:${hp.heating}:${hp.heatingUnits}:${hp.cooling}:${hp.coolingUnits}:${hp.waterHeater}:${hp.waterHeaterUnits}:${hp.evCount}:${hp.evCharging}:${evSig}:${hp.electricCookingEvening ? 1 : 0}:${hp.hasHotTubOrSpa ? 1 : 0}:${hp.hasSauna ? 1 : 0}:${hp.hasSteamShower ? 1 : 0}:${hp.hasWellPump ? 1 : 0}:${hp.wholeHouseHumidifier}:${hp.hasWholeHouseDehumidifier ? 1 : 0}:${hp.shiftsFlexibleAppliances ? 1 : 0}:${backupSig}`
+  const hpSig = `${hp.homeSizeSqFt}:${hp.homeEnvelope ?? 'average'}:${hp.householdSize}:${hp.occupancy}:${hp.heating}:${hp.heatingUnits}:${hp.cooling}:${hp.coolingUnits}:${hp.waterHeater}:${hp.waterHeaterUnits}:${hp.evCount}:${hp.evCharging}:${evSig}:${hp.electricCookingEvening ? 1 : 0}:${hp.hasHotTubOrSpa ? 1 : 0}:${hp.hasSauna ? 1 : 0}:${hp.hasSteamShower ? 1 : 0}:${hp.hasWellPump ? 1 : 0}:${hp.wholeHouseHumidifier}:${hp.hasWholeHouseDehumidifier ? 1 : 0}:${hp.shiftsFlexibleAppliances ? 1 : 0}:${backupSig}`
 
   const usageSig = monthlyUsageKwh.map((v) => Math.round(v)).join(',')
-  const climateSig = `${getObjectId(siteWeather)}:${climate.map((c) => `${c.cloudCoverPct}:${c.source[0]}`).join(',')}`
+  const climateSig = `${getObjectId(siteWeather)}:${climate.map((c) => `${c.cloudCoverPct}:${c.avgRelativeHumidityPct ?? ''}:${c.source[0]}`).join(',')}`
+  const importedSig = importedLoad
+    ? `${getObjectId(importedLoad)}:${importedLoad.measuredMonths.map((b) => (b ? '1' : '0')).join('')}:${importedLoad.readingCount}:${importedLoad.dateRangeStartIso}:${importedLoad.dateRangeEndIso}:${importedLoad.overnightBaseloadKw}`
+    : '0'
 
-  return `${gridMode}#${panelCount}#${batteryUnits}#${panelSpec.wattageW}#${planesSig}#${planSig}#${batSig}#${hpSig}#${usageSig}#${climateSig}`
+  return `${gridMode}#${panelCount}#${batteryUnits}#${panelSpec.wattageW}#${planesSig}#${planSig}#${batSig}#${hpSig}#${usageSig}#${climateSig}#${importedSig}`
 }
 
 function cachedEvaluateRatePlan(params: {
@@ -200,6 +206,7 @@ function cachedEvaluateRatePlan(params: {
   monthlyUsageKwh: number[]
   climate: MonthlyClimateData[]
   siteWeather?: SiteWeatherProfile
+  importedLoad?: ImportedLoadTelemetry | null
   gridMode?: GridConnectionMode
   skipChartCurves?: boolean
   skipStormCharts?: boolean
@@ -1067,8 +1074,9 @@ export function estimateRecommendedBatteryUnits(params: {
   monthlyUsageKwh: number[]
   householdProfile: HouseholdProfile
   batterySpec: BatterySpec
+  importedLoad?: ImportedLoadTelemetry | null
 }): number {
-  const { monthlyUsageKwh, householdProfile, batterySpec } = params
+  const { monthlyUsageKwh, householdProfile, batterySpec, importedLoad } = params
   const annualKwh = monthlyUsageKwh.reduce((s, v) => s + Math.max(0, v), 0)
   const avgDailyKwh = annualKwh / 365
   const peakMonthDailyKwh = Math.max(...monthlyUsageKwh, 0) / 30
@@ -1084,6 +1092,7 @@ export function estimateRecommendedBatteryUnits(params: {
     householdProfile,
     monthlyUsageKwh,
     totalBatteryCapacityKwh: moduleKwh,
+    importedLoad,
   })
   const targetReserveKwh = resolvedSingle.targetReserveKwh
   // Minimum modules required so the requested outage buffer fits inside <= 80% of total bank capacity
@@ -1222,6 +1231,7 @@ export function computeSystemRecommendation(params: {
   monthlyUsageKwh: number[]
   climate: MonthlyClimateData[]
   siteWeather?: SiteWeatherProfile
+  importedLoad?: ImportedLoadTelemetry | null
   taxCreditPct: number
   solarFlatRebateUsd?: number
   batteryFlatRebateUsd?: number
@@ -1242,6 +1252,7 @@ export function computeSystemRecommendation(params: {
     monthlyUsageKwh,
     climate,
     siteWeather,
+    importedLoad,
     taxCreditPct,
     solarFlatRebateUsd = 0,
     batteryFlatRebateUsd = 0,
@@ -1280,6 +1291,7 @@ export function computeSystemRecommendation(params: {
       monthlyUsageKwh,
       climate,
       siteWeather,
+      importedLoad,
       gridMode: 'grid-tied',
       skipStormCharts: true,
     }),
@@ -1314,6 +1326,7 @@ export function computeSystemRecommendation(params: {
     monthlyUsageKwh,
     householdProfile,
     batterySpec,
+    importedLoad,
   })
 
   const maxPanelsSingleInverter = Math.floor((batterySpec.maxSolarDcKw * 1000) / panelSpec.wattageW)
@@ -1402,6 +1415,7 @@ export function computeSystemRecommendation(params: {
           monthlyUsageKwh,
           climate,
           siteWeather,
+          importedLoad,
           gridMode: 'off-grid',
           skipStormCharts: true,
         })
@@ -1553,6 +1567,7 @@ export function computeSystemRecommendation(params: {
       householdProfile,
       monthlyUsageKwh,
       totalBatteryCapacityKwh: batterySpec.usableCapacityKwh,
+      importedLoad,
     })
     const minBackupUnitsNeeded =
       householdProfile.wantsBatteryBackup && resolvedTargetForBackup.targetReserveKwh > 0
@@ -1632,6 +1647,7 @@ export function computeSystemRecommendation(params: {
           monthlyUsageKwh,
           climate,
           siteWeather,
+          importedLoad,
           gridMode,
           skipChartCurves: true,
         })
@@ -1665,6 +1681,7 @@ export function computeSystemRecommendation(params: {
                   monthlyUsageKwh,
                   climate,
                   siteWeather,
+                  importedLoad,
                   gridMode,
                   skipChartCurves: true,
                 })
@@ -1817,6 +1834,7 @@ export function computeSystemRecommendation(params: {
       monthlyUsageKwh,
       climate,
       siteWeather,
+      importedLoad,
       gridMode,
     }),
   )
@@ -1836,6 +1854,7 @@ export function computeSystemRecommendation(params: {
       monthlyUsageKwh,
       climate,
       siteWeather,
+      importedLoad,
       gridMode,
     }),
   )
@@ -1891,6 +1910,7 @@ export function computeSystemRecommendation(params: {
             monthlyUsageKwh,
             climate,
             siteWeather,
+            importedLoad,
             gridMode,
           }),
         )
@@ -1924,6 +1944,7 @@ export function computeSystemRecommendation(params: {
             monthlyUsageKwh,
             climate,
             siteWeather,
+            importedLoad,
             gridMode,
           }),
         )
@@ -2125,6 +2146,7 @@ export function computeSystemRecommendation(params: {
         householdProfile,
         monthlyUsageKwh,
         totalBatteryCapacityKwh: solarPlusBatteryOption.batteryCapacityKwh,
+        importedLoad,
       })
       honestInsights.push(
         `Based on your ${annualLoadKwh.toLocaleString()} kWh/yr home consumption${
@@ -2158,6 +2180,19 @@ export function computeSystemRecommendation(params: {
       honestInsights.push(
         `Zero-Export curtailment: This configuration curtails ~${selectedRecommended.annualCurtailedSolarKwh.toLocaleString()} kWh/yr of potential midday solar because grid export is disabled. Because you cannot bank summer kWh credits for winter, Time-of-Use rates + battery storage typically outperform flat rates by letting the battery pre-charge at cheap off-peak rates on cloudy winter days.`,
       )
+    }
+
+    if (importedLoad) {
+      const measuredMoCount = importedLoad.measuredMonths.filter(Boolean).length
+      if (measuredMoCount === 12) {
+        honestInsights.push(
+          `Direct meter telemetry replay: All 12 months were simulated directly from your imported ${importedLoad.sourceLabel} (${importedLoad.intervalMinutes}-min intervals, ${importedLoad.dateRangeStartIso} to ${importedLoad.dateRangeEndIso}), capturing your real hourly load shapes and sub-hourly peak demand bursts.`,
+        )
+      } else if (measuredMoCount > 0) {
+        honestInsights.push(
+          `Hybrid meter telemetry: ${measuredMoCount} of 12 months replayed directly from your imported ${importedLoad.sourceLabel} (${importedLoad.intervalMinutes}-min intervals), with the remaining ${12 - measuredMoCount} months extrapolated from your Step 01 household profile.`,
+        )
+      }
     }
 
     if ((selectedRecommended.annualSnowLossPct ?? 0) >= 2.0) {

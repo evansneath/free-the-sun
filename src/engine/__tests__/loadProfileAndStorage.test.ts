@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { GENERAL_CLIMATE_DEFAULTS } from '../../data/climate'
+import {
+  buildSiteWeatherFromOpenMeteoArchive,
+  GENERAL_CLIMATE_DEFAULTS,
+  MONTH_START_DAY_INDEX,
+} from '../../data/climate'
 import { BATTERY_CATALOG, SOLAR_PANEL_PRESETS } from '../../data/equipment'
 import { ALL_US_UTILITY_PROVIDERS } from '../../data/utilities'
 import {
@@ -11,8 +15,10 @@ import type {
   CoolingType,
   EvVehicleProfile,
   HeatingType,
+  HomeEnvelopeEfficiency,
   HouseholdProfile,
   HumidifierType,
+  MonthlyClimateData,
   OccupancyPattern,
   WaterHeaterType,
 } from '../../types/models'
@@ -33,16 +39,24 @@ import {
 import {
   buildHourlyEvChargingKw,
   buildHourlyLoadProfile,
+  computeCoolingHumidityMultiplier,
+  computeDehumidifierHumidityScale,
+  computeDewPointC,
   computeEvEnergySummary,
+  computeHeatPumpDefrostMultiplier,
+  computeHumidifierHumidityScale,
+  computeIndoorHeatedRhPct,
   createDefaultEvVehicle,
   DEFAULT_HOUSEHOLD_PROFILE,
   estimateMonthlyUsageFromProfile,
   getEffectiveEvVehicles,
   getEvColdWeatherMultiplier,
+  getHomeEnvelopeSpec,
   getMonthlyHourlyLoadKw,
   inferEvScheduleFromStartHour,
   resolveBatteryBackupReserve,
 } from '../loadProfile'
+import { buildWeatherCoupledDailyLoadMultipliers } from '../simulation'
 
 describe('Adversarial Load Profile, EV Physics, Storage & Geocoding Tests', () => {
   it('produces finite, category-conserving monthly loads across all appliance combinations', () => {
@@ -401,5 +415,241 @@ describe('Adversarial Load Profile, EV Physics, Storage & Geocoding Tests', () =
         value: origWindow,
       })
     }
+  })
+
+  it('scales heating, cooling, humidifier, and dehumidifier loads monotonically across all 4 home envelope tiers and persists homeEnvelope safely', () => {
+    const tiers: HomeEnvelopeEfficiency[] = [
+      'drafty-older',
+      'average',
+      'well-insulated',
+      'high-performance',
+    ]
+    const baseProfile: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      heating: 'electric-heat-pump',
+      cooling: 'central-ac',
+      wholeHouseHumidifier: 'steam',
+      hasWholeHouseDehumidifier: true,
+    }
+
+    const breakdowns = tiers.map((homeEnvelope) =>
+      estimateMonthlyUsageFromProfile({ ...baseProfile, homeEnvelope }, GENERAL_CLIMATE_DEFAULTS),
+    )
+
+    for (let i = 0; i < tiers.length - 1; i++) {
+      expect(breakdowns[i].annualCategories.heatingKwh).toBeGreaterThan(
+        breakdowns[i + 1].annualCategories.heatingKwh,
+      )
+      expect(breakdowns[i].annualCategories.coolingKwh).toBeGreaterThan(
+        breakdowns[i + 1].annualCategories.coolingKwh,
+      )
+      expect(breakdowns[i].annualCategories.specialtyLoadsKwh).toBeGreaterThan(
+        breakdowns[i + 1].annualCategories.specialtyLoadsKwh,
+      )
+      // Base plug & water heating remain unchanged by thermal envelope
+      expect(breakdowns[i].annualCategories.baseAndAppliancesKwh).toBe(
+        breakdowns[i + 1].annualCategories.baseAndAppliancesKwh,
+      )
+    }
+
+    // Verify exact expected ratio between drafty-older (1.35x) and high-performance (0.55x) heating
+    const heatRatio =
+      breakdowns[0].annualCategories.heatingKwh / breakdowns[3].annualCategories.heatingKwh
+    expect(heatRatio).toBeCloseTo(
+      getHomeEnvelopeSpec('drafty-older').heatingMult /
+        getHomeEnvelopeSpec('high-performance').heatingMult,
+      2,
+    )
+
+    // Verify session persistence round-trips valid homeEnvelope and sanitizes invalid values to 'average'
+    const json = serializeSession({
+      location: { lat: 39.74, lng: -104.99 },
+      addressLabel: 'Envelope Test',
+      elevationM: 1600,
+      planes: [],
+      activeProviderId: 'custom-generic',
+      userManuallyPickedProvider: false,
+      currentRatePlanId: 'generic-flat',
+      householdProfile: { ...baseProfile, homeEnvelope: 'high-performance' },
+      monthlyUsageKwh: breakdowns[3].monthlyKwh,
+      usageCustomized: false,
+      customClimate: GENERAL_CLIMATE_DEFAULTS.map((c) => ({ ...c, avgRelativeHumidityPct: 72 })),
+      panelSpec: SOLAR_PANEL_PRESETS[0],
+      batterySpec: BATTERY_CATALOG[0],
+      taxCreditPct: 0,
+      solarFlatRebateUsd: 0,
+      batteryFlatRebateUsd: 0,
+      utilityEscalationPct: 2.5,
+      overridePanelCount: null,
+      overrideBatteryUnits: null,
+      overrideRatePlanId: null,
+    })
+    const parsed = parseSessionJson(json)
+    expect(parsed?.householdProfile.homeEnvelope).toBe('high-performance')
+    expect(parsed?.customClimate?.[0].avgRelativeHumidityPct).toBe(72)
+
+    const corrupted = JSON.parse(json)
+    corrupted.householdProfile.homeEnvelope = 'unknown-tier'
+    const parsedCorrupt = parseSessionJson(JSON.stringify(corrupted))
+    expect(parsedCorrupt?.householdProfile.homeEnvelope).toBe('average')
+  })
+
+  it('applies psychrometric relative-humidity scaling across arid, humid Gulf, and damp marine climates', () => {
+    // Verify psychrometric helper fundamentals
+    expect(computeDewPointC(29, 76)).toBeCloseTo(24.3, 0)
+    expect(computeDewPointC(32, 22)).toBeLessThan(10)
+    // Cold dry winter air (-5°C, 50% RH) heated to 20°C drops below 20% indoor RH
+    expect(computeIndoorHeatedRhPct(-5, 50)).toBeLessThan(20)
+    // Damp marine winter air (6°C, 88% RH) heated to 20°C stays near 40% indoor RH
+    expect(computeIndoorHeatedRhPct(6, 88)).toBeGreaterThan(38)
+
+    // Latent cooling & defrost multipliers
+    expect(computeCoolingHumidityMultiplier('central-ac', 29, 76)).toBeGreaterThan(1.2)
+    expect(computeCoolingHumidityMultiplier('central-ac', 32, 22)).toBeLessThan(1.0)
+    expect(computeCoolingHumidityMultiplier('swamp-cooler', 30, 75)).toBeGreaterThan(1.2)
+    expect(computeHeatPumpDefrostMultiplier(1, 88)).toBeGreaterThan(1.04)
+    expect(computeHeatPumpDefrostMultiplier(1, 40)).toBe(1.0)
+    expect(computeHumidifierHumidityScale(-2, 45)).toBeGreaterThan(
+      computeHumidifierHumidityScale(6, 88) * 5,
+    )
+    expect(computeDehumidifierHumidityScale(29, 76)).toBeGreaterThan(
+      computeDehumidifierHumidityScale(35, 22) * 3,
+    )
+
+    // Compare identical temperatures under Arid (22% RH) vs Humid (78% RH) climates
+    const makeClimateWithRh = (rhPct: number): MonthlyClimateData[] =>
+      GENERAL_CLIMATE_DEFAULTS.map((c) => ({
+        ...c,
+        avgTempC: c.month >= 5 && c.month <= 7 ? 29 : 2,
+        avgHighTempC: c.month >= 5 && c.month <= 7 ? 34 : 7,
+        avgRelativeHumidityPct: rhPct,
+      }))
+
+    const aridClimate = makeClimateWithRh(22)
+    const humidClimate = makeClimateWithRh(78)
+
+    const acProfile: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      heating: 'electric-heat-pump',
+      cooling: 'central-ac',
+      wholeHouseHumidifier: 'none',
+      hasWholeHouseDehumidifier: false,
+    }
+    const aridAc = estimateMonthlyUsageFromProfile(acProfile, aridClimate)
+    const humidAc = estimateMonthlyUsageFromProfile(acProfile, humidClimate)
+    // Humid summer has substantially higher latent AC draw AND damp winter has heat-pump defrost overhead
+    expect(humidAc.annualCategories.coolingKwh).toBeGreaterThan(
+      aridAc.annualCategories.coolingKwh * 1.25,
+    )
+    expect(humidAc.annualCategories.heatingKwh).toBeGreaterThan(
+      aridAc.annualCategories.heatingKwh * 1.02,
+    )
+
+    // Humidifier draws much more in arid cold winter than damp winter
+    const humidProfile: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      heating: 'gas-propane',
+      cooling: 'none',
+      wholeHouseHumidifier: 'steam',
+    }
+    const aridSteam = estimateMonthlyUsageFromProfile(humidProfile, aridClimate)
+    const humidSteam = estimateMonthlyUsageFromProfile(humidProfile, humidClimate)
+    expect(aridSteam.annualCategories.specialtyLoadsKwh).toBeGreaterThan(
+      humidSteam.annualCategories.specialtyLoadsKwh * 2,
+    )
+
+    // Dehumidifier draws much more in humid summer than arid summer
+    const dehumProfile: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      heating: 'gas-propane',
+      cooling: 'none',
+      hasWholeHouseDehumidifier: true,
+    }
+    const aridDehum = estimateMonthlyUsageFromProfile(dehumProfile, aridClimate)
+    const humidDehum = estimateMonthlyUsageFromProfile(dehumProfile, humidClimate)
+    expect(humidDehum.annualCategories.specialtyLoadsKwh).toBeGreaterThan(
+      aridDehum.annualCategories.specialtyLoadsKwh * 2.5,
+    )
+  })
+
+  it('ingests Open-Meteo relative_humidity_2m into SiteWeatherProfile and drives energy-conserving daily latent load multipliers', () => {
+    // Build a 1-year synthetic Open-Meteo archive payload where July alternates muggy (85% RH) vs dry (20% RH) days at identical 28°C
+    const times: string[] = []
+    const ghi: number[] = []
+    const dni: number[] = []
+    const dhi: number[] = []
+    const temp: number[] = []
+    const rh: Array<number | null> = []
+    const wind: number[] = []
+    const snow: number[] = []
+    const snowDepth: number[] = []
+
+    const daysIn2023 = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    for (let m = 0; m < 12; m++) {
+      for (let d = 1; d <= daysIn2023[m]; d++) {
+        const isJuly = m === 6
+        const isMuggyDay = d % 2 === 1
+        for (let hr = 0; hr < 24; hr++) {
+          times.push(
+            `2023-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}T${String(hr).padStart(2, '0')}:00`,
+          )
+          ghi.push(hr >= 8 && hr <= 16 ? 500 : 0)
+          dni.push(hr >= 8 && hr <= 16 ? 420 : 0)
+          dhi.push(hr >= 8 && hr <= 16 ? 80 : 0)
+          temp.push(isJuly ? 28 : 10)
+          rh.push(isJuly ? (isMuggyDay ? 85 : 20) : 55)
+          wind.push(3.0)
+          snow.push(0)
+          snowDepth.push(0)
+        }
+      }
+    }
+
+    const { climate, siteWeather } = buildSiteWeatherFromOpenMeteoArchive({
+      payload: {
+        elevation: 50,
+        timezone: 'America/Chicago',
+        utc_offset_seconds: -21600,
+        hourly: {
+          time: times,
+          shortwave_radiation: ghi,
+          direct_normal_irradiance: dni,
+          diffuse_radiation: dhi,
+          temperature_2m: temp,
+          relative_humidity_2m: rh,
+          wind_speed_10m: wind,
+          snowfall: snow,
+          snow_depth: snowDepth,
+        },
+      },
+      lat: 29.76,
+      lng: -95.36,
+    })
+
+    expect(siteWeather.hourlyRelativeHumidityPct).toHaveLength(8760)
+    expect(siteWeather.dailyMeanRelativeHumidityPct).toHaveLength(365)
+    expect(siteWeather.annualAvgRelativeHumidityPct).toBeGreaterThan(45)
+    expect(climate[6].avgRelativeHumidityPct).toBeGreaterThan(45)
+    expect(climate[6].avgRelativeHumidityPct).toBeLessThan(60)
+
+    const acDehumProfile: HouseholdProfile = {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      homeEnvelope: 'drafty-older',
+      cooling: 'central-ac',
+      hasWholeHouseDehumidifier: true,
+    }
+    const mults = buildWeatherCoupledDailyLoadMultipliers(acDehumProfile, siteWeather)
+    // Verify exact 1.000 monthly energy conservation across all 12 months
+    for (let m = 0; m < 12; m++) {
+      const start = MONTH_START_DAY_INDEX[m]
+      const days = daysIn2023[m]
+      let sum = 0
+      for (let d = 0; d < days; d++) sum += mults[start + d]
+      expect(sum / days).toBeCloseTo(1.0, 5)
+    }
+
+    // In July, muggy days (85% RH, day 3 -> index +2) must draw strictly higher daily load than dry days (20% RH, day 4 -> index +3)
+    const julStart = MONTH_START_DAY_INDEX[6]
+    expect(mults[julStart + 2]).toBeGreaterThan(mults[julStart + 3])
   })
 })

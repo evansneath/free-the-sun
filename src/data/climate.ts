@@ -33,18 +33,18 @@ export const MONTH_START_DAY_INDEX = [0, 31, 59, 90, 120, 151, 181, 212, 243, 27
  * Used while Open-Meteo 3-year historical site data loads or when offline.
  */
 export const GENERAL_CLIMATE_DEFAULTS: MonthlyClimateData[] = [
-  { month: 0, monthName: 'Jan', cloudCoverPct: 29, avgTempC: -0.5, avgHighTempC: 7.2, avgLowTempC: -8.3, avgWindMs: 3.3, snowfallCm: 20, source: 'regional-default' },
-  { month: 1, monthName: 'Feb', cloudCoverPct: 31, avgTempC: 1.1, avgHighTempC: 8.3, avgLowTempC: -6.7, avgWindMs: 3.5, snowfallCm: 22, source: 'regional-default' },
-  { month: 2, monthName: 'Mar', cloudCoverPct: 30, avgTempC: 5.6, avgHighTempC: 13.3, avgLowTempC: -2.2, avgWindMs: 3.9, snowfallCm: 28, source: 'regional-default' },
-  { month: 3, monthName: 'Apr', cloudCoverPct: 32, avgTempC: 9.4, avgHighTempC: 17.2, avgLowTempC: 1.7, avgWindMs: 4.1, snowfallCm: 19, source: 'regional-default' },
-  { month: 4, monthName: 'May', cloudCoverPct: 31, avgTempC: 14.6, avgHighTempC: 22.2, avgLowTempC: 7.2, avgWindMs: 3.7, snowfallCm: 3, source: 'regional-default' },
-  { month: 5, monthName: 'Jun', cloudCoverPct: 22, avgTempC: 20.4, avgHighTempC: 28.3, avgLowTempC: 12.2, avgWindMs: 3.4, snowfallCm: 0, source: 'regional-default' },
-  { month: 6, monthName: 'Jul', cloudCoverPct: 24, avgTempC: 23.6, avgHighTempC: 31.7, avgLowTempC: 15.6, avgWindMs: 3.2, snowfallCm: 0, source: 'regional-default' },
-  { month: 7, monthName: 'Aug', cloudCoverPct: 24, avgTempC: 22.4, avgHighTempC: 30.6, avgLowTempC: 14.4, avgWindMs: 3.1, snowfallCm: 0, source: 'regional-default' },
-  { month: 8, monthName: 'Sep', cloudCoverPct: 19, avgTempC: 17.8, avgHighTempC: 26.1, avgLowTempC: 9.4, avgWindMs: 3.2, snowfallCm: 2, source: 'regional-default' },
-  { month: 9, monthName: 'Oct', cloudCoverPct: 23, avgTempC: 10.8, avgHighTempC: 18.9, avgLowTempC: 2.8, avgWindMs: 3.3, snowfallCm: 11, source: 'regional-default' },
-  { month: 10, monthName: 'Nov', cloudCoverPct: 26, avgTempC: 4.4, avgHighTempC: 12.2, avgLowTempC: -3.3, avgWindMs: 3.4, snowfallCm: 21, source: 'regional-default' },
-  { month: 11, monthName: 'Dec', cloudCoverPct: 28, avgTempC: -0.3, avgHighTempC: 7.2, avgLowTempC: -7.8, avgWindMs: 3.3, snowfallCm: 22, source: 'regional-default' },
+  { month: 0, monthName: 'Jan', cloudCoverPct: 29, avgTempC: -0.5, avgHighTempC: 7.2, avgLowTempC: -8.3, avgWindMs: 3.3, avgRelativeHumidityPct: 55, snowfallCm: 20, source: 'regional-default' },
+  { month: 1, monthName: 'Feb', cloudCoverPct: 31, avgTempC: 1.1, avgHighTempC: 8.3, avgLowTempC: -6.7, avgWindMs: 3.5, avgRelativeHumidityPct: 54, snowfallCm: 22, source: 'regional-default' },
+  { month: 2, monthName: 'Mar', cloudCoverPct: 30, avgTempC: 5.6, avgHighTempC: 13.3, avgLowTempC: -2.2, avgWindMs: 3.9, avgRelativeHumidityPct: 52, snowfallCm: 28, source: 'regional-default' },
+  { month: 3, monthName: 'Apr', cloudCoverPct: 32, avgTempC: 9.4, avgHighTempC: 17.2, avgLowTempC: 1.7, avgWindMs: 4.1, avgRelativeHumidityPct: 49, snowfallCm: 19, source: 'regional-default' },
+  { month: 4, monthName: 'May', cloudCoverPct: 31, avgTempC: 14.6, avgHighTempC: 22.2, avgLowTempC: 7.2, avgWindMs: 3.7, avgRelativeHumidityPct: 52, snowfallCm: 3, source: 'regional-default' },
+  { month: 5, monthName: 'Jun', cloudCoverPct: 22, avgTempC: 20.4, avgHighTempC: 28.3, avgLowTempC: 12.2, avgWindMs: 3.4, avgRelativeHumidityPct: 46, snowfallCm: 0, source: 'regional-default' },
+  { month: 6, monthName: 'Jul', cloudCoverPct: 24, avgTempC: 23.6, avgHighTempC: 31.7, avgLowTempC: 15.6, avgWindMs: 3.2, avgRelativeHumidityPct: 46, snowfallCm: 0, source: 'regional-default' },
+  { month: 7, monthName: 'Aug', cloudCoverPct: 24, avgTempC: 22.4, avgHighTempC: 30.6, avgLowTempC: 14.4, avgWindMs: 3.1, avgRelativeHumidityPct: 49, snowfallCm: 0, source: 'regional-default' },
+  { month: 8, monthName: 'Sep', cloudCoverPct: 19, avgTempC: 17.8, avgHighTempC: 26.1, avgLowTempC: 9.4, avgWindMs: 3.2, avgRelativeHumidityPct: 48, snowfallCm: 2, source: 'regional-default' },
+  { month: 9, monthName: 'Oct', cloudCoverPct: 23, avgTempC: 10.8, avgHighTempC: 18.9, avgLowTempC: 2.8, avgWindMs: 3.3, avgRelativeHumidityPct: 49, snowfallCm: 11, source: 'regional-default' },
+  { month: 10, monthName: 'Nov', cloudCoverPct: 26, avgTempC: 4.4, avgHighTempC: 12.2, avgLowTempC: -3.3, avgWindMs: 3.4, avgRelativeHumidityPct: 53, snowfallCm: 21, source: 'regional-default' },
+  { month: 11, monthName: 'Dec', cloudCoverPct: 28, avgTempC: -0.3, avgHighTempC: 7.2, avgLowTempC: -7.8, avgWindMs: 3.3, avgRelativeHumidityPct: 55, snowfallCm: 22, source: 'regional-default' },
 ]
 
 // Multi-year Open-Meteo TMY weather synthesis helpers (timezone & transmittance imported from solar engine)
@@ -104,6 +104,7 @@ export interface OpenMeteoHourlyArchivePayload {
     direct_normal_irradiance?: Array<number | null>
     diffuse_radiation?: Array<number | null>
     temperature_2m?: Array<number | null>
+    relative_humidity_2m?: Array<number | null>
     wind_speed_10m?: Array<number | null>
     snowfall?: Array<number | null>
     snow_depth?: Array<number | null>
@@ -171,6 +172,8 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
   const lowCounts = new Int32Array(12)
   const windSums = new Float64Array(12)
   const windCounts = new Int32Array(12)
+  const rhSums = new Float64Array(12)
+  const rhCounts = new Int32Array(12)
   const snowSumsCm = new Float64Array(12)
   const snowMonthYears = Array.from({ length: 12 }, () => new Set<number>())
 
@@ -178,6 +181,7 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
   const rawDni = h.direct_normal_irradiance ?? []
   const rawDhi = h.diffuse_radiation ?? []
   const rawTemp = h.temperature_2m ?? []
+  const rawRh = h.relative_humidity_2m ?? []
   const rawWind = h.wind_speed_10m ?? []
   const rawSnow = h.snowfall ?? []
   const rawSnowDepth = h.snow_depth ?? []
@@ -233,6 +237,12 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
         windCounts[monthIdx] += 1
       }
 
+      const rhVal = rawRh[idx]
+      if (typeof rhVal === 'number' && Number.isFinite(rhVal)) {
+        rhSums[monthIdx] += Math.max(0, Math.min(100, rhVal))
+        rhCounts[monthIdx] += 1
+      }
+
       const sVal = rawSnow[radIdx]
       if (typeof sVal === 'number' && Number.isFinite(sVal) && sVal > 0) {
         snowSumsCm[monthIdx] += sVal
@@ -262,14 +272,18 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
   const hourlyDniWm2 = new Float32Array(8760)
   const hourlyDhiWm2 = new Float32Array(8760)
   const hourlyTempC = new Float32Array(8760)
+  const hasRawRh = rawRh.length > 0
+  const hourlyRelativeHumidityPct = hasRawRh ? new Float32Array(8760) : undefined
   const hourlyWindMs = new Float32Array(8760)
   const hourlySnowfallCm = new Float32Array(8760)
   const hourlySnowDepthCm = new Float32Array(8760)
   const dailyMeanTempC = new Float32Array(365)
   const dailyMaxTempC = new Float32Array(365)
+  const dailyMeanRelativeHumidityPct = hasRawRh ? new Float32Array(365) : undefined
 
   let annualSnowfallCm = 0
   let totalWindSum = 0
+  let totalRhSum = 0
 
   for (let m = 0; m < 12; m++) {
     const days = DAYS_IN_MONTH[m]
@@ -322,6 +336,7 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
 
       let dayTempSum = 0
       let dayTempMax = -Infinity
+      let dayRhSum = 0
 
       for (let civilHr = 0; civilHr < 24; civilHr++) {
         // Local civil hour `civilHr` corresponds to standard-time hour `stdHr = civilHr - dstShiftHours`
@@ -361,6 +376,28 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
                 : 2.0,
         )
 
+        if (hourlyRelativeHumidityPct) {
+          const rh0 = rawRh[rawStdIdx]
+          const rh1 = rawRh[nextInstIdx]
+          const fallbackRh = GENERAL_CLIMATE_DEFAULTS[m]?.avgRelativeHumidityPct ?? 50
+          const rhPct = Math.max(
+            0,
+            Math.min(
+              100,
+              typeof rh0 === 'number' && typeof rh1 === 'number'
+                ? (rh0 + rh1) / 2
+                : typeof rh0 === 'number'
+                  ? rh0
+                  : typeof rh1 === 'number'
+                    ? rh1
+                    : fallbackRh,
+            ),
+          )
+          hourlyRelativeHumidityPct[outIdx] = rhPct
+          dayRhSum += rhPct
+          totalRhSum += rhPct
+        }
+
         const snowCm = Math.max(0, rawSnow[radIdx] ?? 0)
         // Open-Meteo Archive returns `snow_depth` in meters -> convert to cm
         const snowDepthCm = Math.max(0, (rawSnowDepth[rawStdIdx] ?? 0) * 100)
@@ -381,6 +418,9 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
 
       dailyMeanTempC[dayOfYearIdx] = dayTempSum / 24
       dailyMaxTempC[dayOfYearIdx] = dayTempMax > -Infinity ? dayTempMax : dayTempSum / 24
+      if (dailyMeanRelativeHumidityPct) {
+        dailyMeanRelativeHumidityPct[dayOfYearIdx] = dayRhSum / 24
+      }
     }
   }
 
@@ -403,6 +443,10 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
       windCounts[month] > 0
         ? Math.round((windSums[month] / windCounts[month]) * 10) / 10
         : fallback.avgWindMs
+    const avgRelativeHumidityPct =
+      rhCounts[month] > 0
+        ? Math.round(rhSums[month] / rhCounts[month])
+        : fallback.avgRelativeHumidityPct
     const monthYearCount = Math.max(1, snowMonthYears[month].size)
     const snowfallCm = Math.round((snowSumsCm[month] / monthYearCount) * 10) / 10
 
@@ -430,6 +474,7 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
       avgHighTempC,
       avgLowTempC,
       avgWindMs,
+      avgRelativeHumidityPct,
       snowfallCm,
       source: 'open-meteo',
     }
@@ -444,14 +489,19 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
     hourlyDniWm2,
     hourlyDhiWm2,
     hourlyTempC,
+    ...(hourlyRelativeHumidityPct ? { hourlyRelativeHumidityPct } : {}),
     hourlyWindMs,
     hourlySnowfallCm,
     hourlySnowDepthCm,
     dailyMeanTempC,
     dailyMaxTempC,
+    ...(dailyMeanRelativeHumidityPct ? { dailyMeanRelativeHumidityPct } : {}),
     baselineCloudCoverPct,
     annualSnowfallCm: Math.round(annualSnowfallCm * 10) / 10,
     annualAvgWindMs: Math.round((totalWindSum / 8760) * 10) / 10,
+    ...(hourlyRelativeHumidityPct
+      ? { annualAvgRelativeHumidityPct: Math.round(totalRhSum / 8760) }
+      : {}),
   }
 
   return {
@@ -498,7 +548,7 @@ export async function fetchMonthlyClimateForLocation(
       `https://archive-api.open-meteo.com/v1/archive` +
       `?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}` +
       `&start_date=${startYear}-01-01&end_date=${endYear}-12-31` +
-      `&hourly=shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m,wind_speed_10m,snowfall,snow_depth` +
+      `&hourly=shortwave_radiation,direct_normal_irradiance,diffuse_radiation,temperature_2m,relative_humidity_2m,wind_speed_10m,snowfall,snow_depth` +
       `&wind_speed_unit=ms&timezone=auto`
 
     const controller = new AbortController()

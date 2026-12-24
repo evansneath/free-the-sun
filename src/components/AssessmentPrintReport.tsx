@@ -10,6 +10,7 @@ import { MAX_TAX_CREDIT_PCT } from '../config/constants'
 import {
   computeEvEnergySummary,
   getEffectiveEvVehicles,
+  getHomeEnvelopeSpec,
   resolveBatteryBackupReserve,
 } from '../engine/loadProfile'
 import {
@@ -23,6 +24,7 @@ import type {
   FinancingOptions,
   GridConnectionMode,
   HouseholdProfile,
+  ImportedLoadTelemetry,
   LatLng,
   MonthlyClimateData,
   RatePlan,
@@ -40,6 +42,7 @@ interface AssessmentPrintReportProps {
   currentRatePlan: RatePlan
   gridMode: GridConnectionMode
   householdProfile: HouseholdProfile
+  importedLoad?: ImportedLoadTelemetry | null
   rankedPlanes: RoofPlaneAnalysis[]
   climate: MonthlyClimateData[]
   panelSpec: SolarPanelSpec
@@ -77,6 +80,7 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
   currentRatePlan,
   gridMode,
   householdProfile,
+  importedLoad = null,
   rankedPlanes,
   climate,
   panelSpec,
@@ -167,10 +171,15 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
   })
 
   const { solarOnlyOption, solarPlusBatteryOption } = recommendation
+  const importedMeasuredMonths = importedLoad
+    ? importedLoad.measuredMonths.filter(Boolean).length
+    : 0
+  const isFullYearImported = importedMeasuredMonths === 12
   const resolvedBackupReserve = resolveBatteryBackupReserve({
     householdProfile,
     monthlyUsageKwh: activeEval.months.map((m) => m.homeLoadKwh),
     totalBatteryCapacityKwh: activeEval.batteryCapacityKwh || batterySpec.usableCapacityKwh,
+    importedLoad,
   })
   const backupSummaryText = resolvedBackupReserve.enabled
     ? ` · Backup target: ${resolvedBackupReserve.summaryLabel}`
@@ -213,6 +222,14 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
           {!isOffGrid && (
             <div>
               Utility: <strong className="text-[#171917]">{provider.shortName}</strong> ({currentRatePlan.code})
+            </div>
+          )}
+          {importedLoad && importedMeasuredMonths > 0 && (
+            <div>
+              Load Data:{' '}
+              <strong className="text-[#171917]">
+                {importedLoad.sourceLabel} ({importedMeasuredMonths}/12 mo · {importedLoad.intervalMinutes}-min)
+              </strong>
             </div>
           )}
         </div>
@@ -449,10 +466,27 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
                     : ''
                 }${activeVppUsd > 0 ? ` · $${activeVppUsd.toLocaleString()}/yr VPP credit` : ''}`
               : ''}
-            . Home profile: {householdProfile.homeSizeSqFt.toLocaleString()} sq ft,{' '}
-            {householdProfile.householdSize} occupants,{' '}
-            {Math.round(activeEval.annualLoadKwh).toLocaleString()} kWh/yr load{evFleetSummaryText}
-            {backupSummaryText}.
+            .{' '}
+            {importedLoad && isFullYearImported ? (
+              <>
+                Load telemetry: {importedLoad.sourceLabel} ({importedLoad.intervalMinutes}-min
+                intervals, {importedLoad.dateRangeStartIso} → {importedLoad.dateRangeEndIso}),{' '}
+                {Math.round(activeEval.annualLoadKwh).toLocaleString()} kWh/yr load
+                {backupSummaryText}.
+              </>
+            ) : (
+              <>
+                Home profile: {householdProfile.homeSizeSqFt.toLocaleString()} sq ft (
+                {getHomeEnvelopeSpec(householdProfile.homeEnvelope).shortLabel} envelope),{' '}
+                {householdProfile.householdSize} occupants,{' '}
+                {Math.round(activeEval.annualLoadKwh).toLocaleString()} kWh/yr load
+                {importedLoad && importedMeasuredMonths > 0
+                  ? ` (${importedMeasuredMonths}/12 mo imported + Step 01 extrapolated)`
+                  : ''}
+                {evFleetSummaryText}
+                {backupSummaryText}.
+              </>
+            )}
             {!isOffGrid && (
               <>
                 {' '}

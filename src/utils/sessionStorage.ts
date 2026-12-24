@@ -7,6 +7,8 @@ import {
   DEFAULT_UTILITY_ESCALATION_PCT,
   EV_BOUNDS,
   EV_DEFAULTS,
+  HOURS_PER_DAY,
+  HOURS_PER_YEAR,
   MAX_ANNUAL_VPP_CREDIT_USD,
   MAX_BATTERY_BACKUP_HOURS,
   MAX_BATTERY_BACKUP_KWH,
@@ -28,7 +30,10 @@ import type {
   EvVehicleProfile,
   FinancingOptions,
   GridConnectionMode,
+  HomeEnvelopeEfficiency,
   HouseholdProfile,
+  ImportedLoadSourceType,
+  ImportedLoadTelemetry,
   LatLng,
   MonthlyClimateData,
   RoofPlane,
@@ -74,8 +79,10 @@ export interface PersistedSessionV1 {
   currentRatePlanId: string
   gridConnectionMode?: GridConnectionMode
   householdProfile: HouseholdProfile
+  importedLoad?: ImportedLoadTelemetry | null
   monthlyUsageKwh: number[]
   usageCustomized: boolean
+  customMonthlyOverridesByMonth?: Array<number | null> | null
   customClimate?: MonthlyClimateData[] | null
   panelSpec: SolarPanelSpec
   batterySpec: BatterySpec
@@ -253,6 +260,147 @@ function sanitizeFinancingOptions(raw: unknown): FinancingOptions | undefined {
   }
 }
 
+const VALID_HOME_ENVELOPES = new Set<HomeEnvelopeEfficiency>([
+  'drafty-older',
+  'average',
+  'well-insulated',
+  'high-performance',
+])
+
+const VALID_IMPORTED_SOURCE_TYPES = new Set<ImportedLoadSourceType>([
+  'green-button-xml',
+  'utility-csv',
+  'inverter-csv',
+  'custom-csv',
+])
+
+function sanitizeImportedLoadTelemetry(raw: unknown): ImportedLoadTelemetry | null {
+  if (!isObjectRecord(raw)) return null
+  const sourceType: ImportedLoadSourceType = VALID_IMPORTED_SOURCE_TYPES.has(
+    raw.sourceType as ImportedLoadSourceType,
+  )
+    ? (raw.sourceType as ImportedLoadSourceType)
+    : 'utility-csv'
+
+  if (!Array.isArray(raw.measuredMonths) || raw.measuredMonths.length !== MONTHS_PER_YEAR) {
+    return null
+  }
+  const measuredMonths = raw.measuredMonths.map((v) => Boolean(v))
+  if (!measuredMonths.some(Boolean)) return null
+
+  if (!Array.isArray(raw.hourlyLoadKw8760) || raw.hourlyLoadKw8760.length !== HOURS_PER_YEAR) {
+    return null
+  }
+  const hourlyLoadKw8760 = new Array<number>(HOURS_PER_YEAR)
+  for (let i = 0; i < HOURS_PER_YEAR; i++) {
+    const val = raw.hourlyLoadKw8760[i]
+    if (!isFiniteNum(val) || val < 0) return null
+    hourlyLoadKw8760[i] = Math.round(Math.min(500, val) * 1000) / 1000
+  }
+
+  let dayOfWeekByDay365: number[] | undefined
+  if (Array.isArray(raw.dayOfWeekByDay365) && raw.dayOfWeekByDay365.length === 365) {
+    const validDow = raw.dayOfWeekByDay365.every(
+      (d) => isFiniteNum(d) && d >= 0 && d <= 6 && Math.round(d) === d,
+    )
+    if (validDow) {
+      dayOfWeekByDay365 = raw.dayOfWeekByDay365.map((d) => Math.round(d as number))
+    }
+  }
+
+  const measuredDaysByMonth =
+    Array.isArray(raw.measuredDaysByMonth) && raw.measuredDaysByMonth.length === MONTHS_PER_YEAR
+      ? raw.measuredDaysByMonth.map((v) => Math.round(clampNum(v, 0, 31, 0)))
+      : measuredMonths.map((m) => (m ? 30 : 0))
+
+  const monthlyMeasuredKwh: Array<number | null> =
+    Array.isArray(raw.monthlyMeasuredKwh) && raw.monthlyMeasuredKwh.length === MONTHS_PER_YEAR
+      ? raw.monthlyMeasuredKwh.map((v, idx) =>
+          measuredMonths[idx] && isFiniteNum(v) && v >= 0 ? Math.round(v) : null,
+        )
+      : new Array<number | null>(MONTHS_PER_YEAR).fill(null)
+
+  const sanitizeProfileArray = (arr: unknown): Array<number[] | null> => {
+    if (!Array.isArray(arr) || arr.length !== MONTHS_PER_YEAR) {
+      return new Array<number[] | null>(MONTHS_PER_YEAR).fill(null)
+    }
+    return arr.map((item, idx) => {
+      if (!measuredMonths[idx] || !Array.isArray(item) || item.length !== HOURS_PER_DAY) {
+        return null
+      }
+      if (!item.every((v) => isFiniteNum(v) && v >= 0)) return null
+      return item.map((v) => Math.round(Math.min(500, v as number) * 1000) / 1000)
+    })
+  }
+
+  const weekdayProfileByMonth = sanitizeProfileArray(raw.weekdayProfileByMonth)
+  const weekendProfileByMonth = sanitizeProfileArray(raw.weekendProfileByMonth)
+
+  const measuredPeakKwByMonth: Array<number | null> =
+    Array.isArray(raw.measuredPeakKwByMonth) && raw.measuredPeakKwByMonth.length === MONTHS_PER_YEAR
+      ? raw.measuredPeakKwByMonth.map((v, idx) =>
+          measuredMonths[idx] && isFiniteNum(v) && v >= 0
+            ? Math.round(Math.min(500, v) * 1000) / 1000
+            : null,
+        )
+      : new Array<number | null>(MONTHS_PER_YEAR).fill(null)
+
+  const burstRatio15MinByMonth =
+    Array.isArray(raw.burstRatio15MinByMonth) &&
+    raw.burstRatio15MinByMonth.length === MONTHS_PER_YEAR
+      ? raw.burstRatio15MinByMonth.map((v) => Math.round(clampNum(v, 1.0, 2.2, 1.18) * 1000) / 1000)
+      : new Array<number>(MONTHS_PER_YEAR).fill(1.18)
+
+  const burstRatio30MinByMonth =
+    Array.isArray(raw.burstRatio30MinByMonth) &&
+    raw.burstRatio30MinByMonth.length === MONTHS_PER_YEAR
+      ? raw.burstRatio30MinByMonth.map((v) => Math.round(clampNum(v, 1.0, 1.8, 1.08) * 1000) / 1000)
+      : new Array<number>(MONTHS_PER_YEAR).fill(1.08)
+
+  const fileNames = Array.isArray(raw.fileNames)
+    ? raw.fileNames.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 48)
+    : ['imported-interval-data']
+
+  return {
+    sourceType,
+    sourceLabel:
+      typeof raw.sourceLabel === 'string' && raw.sourceLabel.trim()
+        ? raw.sourceLabel.trim().slice(0, 80)
+        : 'Imported Interval Data',
+    fileNames: fileNames.length > 0 ? fileNames : ['imported-interval-data'],
+    intervalMinutes: Math.round(clampNum(raw.intervalMinutes, 1, 60, 60)),
+    readingCount: Math.round(clampNum(raw.readingCount, 0, 2_000_000, 0)),
+    dateRangeStartIso:
+      typeof raw.dateRangeStartIso === 'string' && raw.dateRangeStartIso.length >= 8
+        ? raw.dateRangeStartIso.slice(0, 10)
+        : '2026-01-01',
+    dateRangeEndIso:
+      typeof raw.dateRangeEndIso === 'string' && raw.dateRangeEndIso.length >= 8
+        ? raw.dateRangeEndIso.slice(0, 10)
+        : '2026-12-31',
+    measuredMonths,
+    measuredDaysByMonth,
+    monthlyMeasuredKwh,
+    hourlyLoadKw8760,
+    ...(dayOfWeekByDay365 ? { dayOfWeekByDay365 } : {}),
+    weekdayProfileByMonth,
+    weekendProfileByMonth,
+    measuredPeakKwByMonth,
+    burstRatio15MinByMonth,
+    burstRatio30MinByMonth,
+    overnightBaseloadKw: Math.round(clampNum(raw.overnightBaseloadKw, 0.15, 10.0, 0.5) * 1000) / 1000,
+    hasSolarExportsDetected: Boolean(raw.hasSolarExportsDetected),
+    clampedExportIntervals: Math.round(clampNum(raw.clampedExportIntervals, 0, 2_000_000, 0)),
+    exportedKwhDetected: Math.round(clampNum(raw.exportedKwhDetected, 0, 1_000_000, 0) * 10) / 10,
+  }
+}
+
+function sanitizeMonthlyOverridesByMonth(raw: unknown): Array<number | null> | null {
+  if (!Array.isArray(raw) || raw.length !== MONTHS_PER_YEAR) return null
+  const out = raw.map((v) => (isFiniteNum(v) && v >= 0 ? Math.round(v) : null))
+  return out.some((v) => v !== null) ? out : null
+}
+
 function parseCustomClimate(raw: unknown): MonthlyClimateData[] | null {
   if (!Array.isArray(raw) || raw.length !== MONTHS_PER_YEAR) return null
   const out: MonthlyClimateData[] = []
@@ -272,6 +420,9 @@ function parseCustomClimate(raw: unknown): MonthlyClimateData[] | null {
         ? clampNum(item.avgLowTempC, -60, 55, item.avgTempC - 7.5)
         : undefined,
       avgWindMs: isFiniteNum(item.avgWindMs) ? clampNum(item.avgWindMs, 0, 30, 2.5) : undefined,
+      avgRelativeHumidityPct: isFiniteNum(item.avgRelativeHumidityPct)
+        ? Math.round(clampNum(item.avgRelativeHumidityPct, 0, 100, 50))
+        : undefined,
       snowfallCm: isFiniteNum(item.snowfallCm) ? clampNum(item.snowfallCm, 0, 500, 0) : undefined,
       source:
         item.source === 'custom' || item.source === 'open-meteo'
@@ -317,13 +468,16 @@ function isValidRoofPlane(v: unknown): v is RoofPlane {
   return typeof v.color === 'string' && typeof v.enabled === 'boolean'
 }
 
-export function serializeSession(session: Omit<PersistedSessionV1, 'schemaVersion' | 'savedAtIso'>): string {
+export function serializeSession(
+  session: Omit<PersistedSessionV1, 'schemaVersion' | 'savedAtIso'>,
+  compact = false,
+): string {
   const payload: PersistedSessionV1 = {
     schemaVersion: 1,
     savedAtIso: new Date().toISOString(),
     ...session,
   }
-  return JSON.stringify(payload, null, 2)
+  return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2)
 }
 
 /**
@@ -377,6 +531,9 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
         const merged: HouseholdProfile = {
           ...DEFAULT_HOUSEHOLD_PROFILE,
           ...(rawHp as Partial<HouseholdProfile>),
+          homeEnvelope: VALID_HOME_ENVELOPES.has(rawHp.homeEnvelope as HomeEnvelopeEfficiency)
+            ? (rawHp.homeEnvelope as HomeEnvelopeEfficiency)
+            : 'average',
           wholeHouseHumidifier:
             rawHp.wholeHouseHumidifier === 'evaporative' || rawHp.wholeHouseHumidifier === 'steam'
               ? rawHp.wholeHouseHumidifier
@@ -427,8 +584,12 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
         }
         return merged
       })(),
+      importedLoad: sanitizeImportedLoadTelemetry(parsed.importedLoad),
       monthlyUsageKwh: parsed.monthlyUsageKwh.map((v) => Math.round(v)),
       usageCustomized: Boolean(parsed.usageCustomized),
+      customMonthlyOverridesByMonth: sanitizeMonthlyOverridesByMonth(
+        parsed.customMonthlyOverridesByMonth,
+      ),
       customClimate: parseCustomClimate(parsed.customClimate),
       panelSpec: sanitizePanelSpec(parsed.panelSpec),
       batterySpec: sanitizeBatterySpec(parsed.batterySpec),
@@ -487,7 +648,7 @@ export function saveSessionToLocalStorage(
 ): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false
-    window.localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(session))
+    window.localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(session, true))
     return true
   } catch {
     return false

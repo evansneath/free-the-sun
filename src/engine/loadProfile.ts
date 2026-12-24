@@ -11,12 +11,175 @@ import {
 import { DAYS_IN_MONTH } from '../data/climate'
 import type {
   BatteryBackupBufferMode,
+  CoolingType,
   EvChargingSchedule,
   EvVehicleClass,
   EvVehicleProfile,
+  HomeEnvelopeEfficiency,
   HouseholdProfile,
+  ImportedLoadTelemetry,
   MonthlyClimateData,
 } from '../types/models'
+
+export interface HomeEnvelopeSpec {
+  id: HomeEnvelopeEfficiency
+  label: string
+  shortLabel: string
+  description: string
+  /** Multiplier on space heating conduction + infiltration load */
+  heatingMult: number
+  /** Multiplier on space cooling solar/conduction + infiltration load */
+  coolingMult: number
+  /** Air-exchange infiltration multiplier affecting humidifier & dehumidifier moisture loads */
+  infiltrationFactor: number
+}
+
+export const HOME_ENVELOPE_SPECS: Record<HomeEnvelopeEfficiency, HomeEnvelopeSpec> = {
+  'drafty-older': {
+    id: 'drafty-older',
+    label: 'Older / drafty (pre-1980, minimal insulation)',
+    shortLabel: 'Older / drafty',
+    description:
+      'Older construction with thin insulation, leaky ductwork/attic, or single-pane windows (+35% heating, +25% cooling, +35% moisture infiltration).',
+    heatingMult: 1.35,
+    coolingMult: 1.25,
+    infiltrationFactor: 1.35,
+  },
+  average: {
+    id: 'average',
+    label: 'Average (1980–2010 code, double-pane)',
+    shortLabel: 'Average',
+    description:
+      'Standard code-built home with typical wall/attic insulation and double-pane windows (1.0× baseline).',
+    heatingMult: 1.0,
+    coolingMult: 1.0,
+    infiltrationFactor: 1.0,
+  },
+  'well-insulated': {
+    id: 'well-insulated',
+    label: 'Well-insulated (post-2010 / air-sealed, low-E)',
+    shortLabel: 'Well-insulated',
+    description:
+      'Modern energy code or upgraded attic/wall insulation, air sealing, and low-E windows (−22% heating, −18% cooling, −28% moisture infiltration).',
+    heatingMult: 0.78,
+    coolingMult: 0.82,
+    infiltrationFactor: 0.72,
+  },
+  'high-performance': {
+    id: 'high-performance',
+    label: 'High-performance (spray foam / Passive House / ERV)',
+    shortLabel: 'High-performance',
+    description:
+      'Continuous exterior insulation or spray foam, tight air barrier, triple-pane windows, and ERV/HRV (−45% heating, −35% cooling, −50% moisture infiltration).',
+    heatingMult: 0.55,
+    coolingMult: 0.65,
+    infiltrationFactor: 0.5,
+  },
+}
+
+export function getHomeEnvelopeSpec(envelope?: HomeEnvelopeEfficiency): HomeEnvelopeSpec {
+  if (envelope && envelope in HOME_ENVELOPE_SPECS) {
+    return HOME_ENVELOPE_SPECS[envelope]
+  }
+  return HOME_ENVELOPE_SPECS.average
+}
+
+/**
+ * Saturation vapor pressure (hPa) via the Magnus-Tetens equation.
+ */
+export function computeSaturationVaporPressureHpa(tempC: number): number {
+  return 6.1094 * Math.exp((17.625 * tempC) / (tempC + 243.04))
+}
+
+/**
+ * Outdoor dew point temperature (°C) from ambient temperature (°C) and relative humidity (0–100%).
+ */
+export function computeDewPointC(tempC: number, relativeHumidityPct: number): number {
+  const rh = Math.max(1, Math.min(100, relativeHumidityPct))
+  const gamma = Math.log(rh / 100) + (17.625 * tempC) / (tempC + 243.04)
+  return (243.04 * gamma) / (17.625 - gamma)
+}
+
+/**
+ * Estimates indoor relative humidity (%) when outdoor air at `(outdoorTempC, outdoorRhPct)`
+ * infiltrates a home heated to `indoorTempC` (default 20°C / 68°F), including ~6% typical
+ * internal moisture gain from occupants, cooking, and showers.
+ */
+export function computeIndoorHeatedRhPct(
+  outdoorTempC: number,
+  outdoorRhPct: number,
+  indoorTempC = 20,
+): number {
+  const rh = Math.max(1, Math.min(100, outdoorRhPct))
+  const eOutdoor = (rh / 100) * computeSaturationVaporPressureHpa(outdoorTempC)
+  const eIndoorSat = computeSaturationVaporPressureHpa(indoorTempC)
+  return Math.max(5, Math.min(100, (eOutdoor / eIndoorSat) * 100 + 6))
+}
+
+/**
+ * Latent-humidity cooling load multiplier from local outdoor temperature & relative humidity.
+ * High summer dew points (>14°C / 57°F) add substantial latent moisture-removal work to
+ * central AC & mini-splits (+2.4%/°C up to +35%), while arid climates slightly reduce latent load.
+ * Evaporative/swamp coolers lose wet-bulb effectiveness and run longer at high RH (>45%).
+ */
+export function computeCoolingHumidityMultiplier(
+  cooling: CoolingType,
+  avgTempC: number,
+  avgRhPct?: number,
+): number {
+  if (avgRhPct === undefined || !Number.isFinite(avgRhPct) || cooling === 'none') return 1.0
+  const rh = Math.max(5, Math.min(100, avgRhPct))
+  if (cooling === 'swamp-cooler') {
+    return Math.round((1 + Math.max(0, Math.min(0.32, (rh - 45) * 0.008))) * 1000) / 1000
+  }
+  const dewPointC = computeDewPointC(avgTempC, rh)
+  const mult =
+    dewPointC >= 14
+      ? 1 + Math.min(0.35, (dewPointC - 14) * 0.024)
+      : Math.max(0.9, 1 - (14 - dewPointC) * 0.01)
+  return Math.round(mult * 1000) / 1000
+}
+
+/**
+ * Outdoor coil frost/defrost cycle overhead for air-source heat pumps in cold, damp weather
+ * (-6°C to +5°C and RH >= 65%), adding up to +8% energy consumption in damp coastal/Midwest winters.
+ */
+export function computeHeatPumpDefrostMultiplier(avgTempC: number, avgRhPct?: number): number {
+  if (avgRhPct === undefined || !Number.isFinite(avgRhPct)) return 1.0
+  if (avgTempC < -6 || avgTempC > 5) return 1.0
+  const rh = Math.max(5, Math.min(100, avgRhPct))
+  const rhFactor = Math.max(0, Math.min(1, (rh - 65) / 25))
+  if (rhFactor <= 0) return 1.0
+  const tempFactor = Math.max(0, 1 - Math.abs(avgTempC - 0.5) / 6.5)
+  return Math.round((1 + 0.08 * tempFactor * rhFactor) * 1000) / 1000
+}
+
+/**
+ * Psychrometric humidification demand multiplier driven by the gap between target winter indoor
+ * RH (38%, reduced modestly below freezing to prevent window condensation) and the actual heated
+ * indoor RH resulting from infiltrating outdoor air. Drops near-zero in damp marine winters.
+ */
+export function computeHumidifierHumidityScale(avgTempC: number, avgRhPct?: number): number {
+  if (avgRhPct === undefined || !Number.isFinite(avgRhPct)) return 1.0
+  const indoorRh = computeIndoorHeatedRhPct(avgTempC, avgRhPct)
+  const targetRh = Math.max(28, Math.min(40, 38 - Math.max(0, -avgTempC) * 0.5))
+  const deficit = Math.max(0, targetRh - indoorRh)
+  return Math.round(Math.max(0.05, Math.min(1.6, deficit / 17.5)) * 1000) / 1000
+}
+
+/**
+ * Psychrometric whole-house dehumidification demand multiplier driven by outdoor dew point and RH.
+ * Scales down in arid desert summers (<30% RH), surges in humid Gulf/Southeast summers (>20°C dew point),
+ * and captures cool-damp winter basement/crawlspace humidity in marine climates (>75% RH).
+ */
+export function computeDehumidifierHumidityScale(avgTempC: number, avgRhPct?: number): number {
+  if (avgRhPct === undefined || !Number.isFinite(avgRhPct)) return 1.0
+  const rh = Math.max(5, Math.min(100, avgRhPct))
+  const dewPointC = computeDewPointC(avgTempC, rh)
+  const dewBoost = Math.max(0, dewPointC - 10) * 0.068
+  const rhFactor = 0.42 + (rh / 100) * 0.55 + Math.max(0, rh - 65) * 0.012
+  return Math.round(Math.max(0.35, Math.min(2.25, rhFactor + dewBoost)) * 1000) / 1000
+}
 
 export const EV_VEHICLE_PRESETS: Array<{
   vehicleClass: Exclude<EvVehicleClass, 'custom'>
@@ -285,6 +448,7 @@ export function buildHourlyEvChargingKw(
 
 export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   homeSizeSqFt: 2000,
+  homeEnvelope: 'average',
   householdSize: 3,
   occupancy: 'away-daytime',
   heating: 'gas-propane',
@@ -312,14 +476,58 @@ export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
 
 /**
  * Estimates the household's average essential ("load-shed") power draw (kW) during a grid outage.
- * Strips out discretionary heavy loads (EV charging, hot tub/spa, sauna, steam shower, steam humidifier)
- * and scales remaining household usage by a realistic 55% essential-circuits load-shed factor,
- * with small allowances for critical electric well pumps and minimal freeze-protection heating.
+ * When imported Green Button / interval telemetry is present, calibrates directly from the
+ * home's measured overnight baseload (P25 of 1–5 AM kW) blended with measured average daily load
+ * so outage runtime estimates remain accurate even when Step 01 appliance inputs are hidden.
+ * Otherwise strips discretionary heavy loads (EV charging, hot tub/spa, sauna, steam shower,
+ * steam humidifier) and scales remaining usage by a 55% essential-circuits load-shed factor.
  */
 export function estimateEssentialBackupLoadKw(
   profile: HouseholdProfile,
   monthlyUsageKwh?: number[],
+  importedLoad?: ImportedLoadTelemetry | null,
 ): number {
+  const measuredMonthsCount = importedLoad
+    ? importedLoad.measuredMonths.filter(Boolean).length
+    : 0
+
+  if (importedLoad && measuredMonthsCount > 0) {
+    let annualKwh: number
+    if (monthlyUsageKwh && monthlyUsageKwh.length === MONTHS_PER_YEAR) {
+      annualKwh = monthlyUsageKwh.reduce((s, v) => s + Math.max(0, v), 0)
+    } else {
+      let measuredSum = 0
+      let measuredDays = 0
+      for (let m = 0; m < MONTHS_PER_YEAR; m++) {
+        if (importedLoad.measuredMonths[m] && importedLoad.monthlyMeasuredKwh[m] !== null) {
+          measuredSum += Math.max(0, importedLoad.monthlyMeasuredKwh[m]!)
+          measuredDays += DAYS_IN_MONTH[m]
+        }
+      }
+      annualKwh = measuredDays > 0 ? (measuredSum / measuredDays) * DAYS_PER_YEAR : 9500
+    }
+
+    const avgDailyKwh = Math.max(2, annualKwh / DAYS_PER_YEAR)
+    const meanLoadKw = avgDailyKwh / HOURS_PER_DAY
+    const overnightKw = Math.max(0.15, importedLoad.overnightBaseloadKw)
+
+    // Essential outage draw sits modestly above sleeping overnight standby (fridge cycles, lights,
+    // router/electronics, HVAC blower) and blends with 30% of overall average home draw.
+    let essentialKw = Math.max(overnightKw * 1.15, 0.55 * overnightKw + 0.3 * meanLoadKw)
+
+    // For partial-year imports (where Step 01 profile is still visible), retain well-pump/heat allowance
+    if (measuredMonthsCount < MONTHS_PER_YEAR) {
+      if (profile.hasWellPump) essentialKw += 0.08
+      if (profile.heating === 'electric-heat-pump' || profile.heating === 'electric-resistance') {
+        essentialKw += 0.12
+      }
+    }
+
+    const maxSensibleKw = Math.max(0.3, meanLoadKw)
+    const clamped = Math.max(0.25, Math.min(maxSensibleKw, essentialKw))
+    return Math.round(clamped * 100) / 100
+  }
+
   const annualKwh =
     monthlyUsageKwh && monthlyUsageKwh.length === MONTHS_PER_YEAR
       ? monthlyUsageKwh.reduce((s, v) => s + Math.max(0, v), 0)
@@ -383,9 +591,14 @@ export function resolveBatteryBackupReserve(params: {
   householdProfile: HouseholdProfile
   monthlyUsageKwh?: number[]
   totalBatteryCapacityKwh: number
+  importedLoad?: ImportedLoadTelemetry | null
 }): ResolvedBatteryBackupReserve {
-  const { householdProfile, monthlyUsageKwh, totalBatteryCapacityKwh } = params
-  const essentialLoadKw = estimateEssentialBackupLoadKw(householdProfile, monthlyUsageKwh)
+  const { householdProfile, monthlyUsageKwh, totalBatteryCapacityKwh, importedLoad } = params
+  const essentialLoadKw = estimateEssentialBackupLoadKw(
+    householdProfile,
+    monthlyUsageKwh,
+    importedLoad,
+  )
   const capKwh = Math.max(0, totalBatteryCapacityKwh)
   const mode: BatteryBackupBufferMode =
     householdProfile.batteryBackupMode === 'kwh' ? 'kwh' : 'hours'
@@ -484,6 +697,7 @@ export function estimateMonthlyUsageFromProfile(
   climate: MonthlyClimateData[],
 ): MonthlyUsageBreakdown {
   const sizeFactor = Math.max(0.45, Math.min(50, profile.homeSizeSqFt / 2000))
+  const envelope = getHomeEnvelopeSpec(profile.homeEnvelope)
   const occupants = Math.max(1, profile.householdSize)
   const heatUnits = Math.max(0, profile.heatingUnits)
   const coolUnits = profile.cooling === 'none' ? 0 : Math.max(0, profile.coolingUnits)
@@ -506,6 +720,7 @@ export function estimateMonthlyUsageFromProfile(
     const days = DAYS_IN_MONTH[m]
     const avgTempC = climate[m]?.avgTempC ?? 10
     const avgHighTempC = climate[m]?.avgHighTempC ?? avgTempC + 7.5
+    const avgRhPct = climate[m]?.avgRelativeHumidityPct
 
     // 1. Base household plug loads, lighting, refrigeration, cooking
     // Subtle ±5% daylight-length seasonality (more indoor lighting & warm laundry cycles in winter)
@@ -532,46 +747,53 @@ export function estimateMonthlyUsageFromProfile(
     let heatKwh = 0
     if (heatUnits > 0 && hddC > 0) {
       const unitScale = multiUnitFactor(heatUnits)
+      const hpDefrostMult = computeHeatPumpDefrostMultiplier(avgTempC, avgRhPct)
       if (profile.heating === 'electric-resistance') {
         // Direct resistance heating (~1.0 COP): ~2.65 kWh per HDD-C for a 2000 sq ft home (EIA RECS calibrated)
-        heatKwh = hddC * 2.65 * sizeFactor * unitScale
+        heatKwh = hddC * 2.65 * sizeFactor * unitScale * envelope.heatingMult
       } else if (profile.heating === 'electric-heat-pump') {
-        // Cold-climate heat pump COP drops from ~3.1 at 10°C to ~1.9 at -8°C
+        // Cold-climate heat pump COP drops from ~3.1 at 10°C to ~1.9 at -8°C (+ damp frost/defrost overhead)
         const cop = Math.max(1.75, Math.min(3.3, 2.55 + avgTempC * 0.065))
-        heatKwh = (hddC * 2.65 * sizeFactor * unitScale) / cop
+        heatKwh =
+          ((hddC * 2.65 * sizeFactor * unitScale * envelope.heatingMult) / cop) * hpDefrostMult
       } else if (profile.heating === 'dual-fuel') {
         // Dual-fuel (Heat pump + Gas/Propane furnace backup):
         // Heat pump handles mild/shoulder heating above ~35–40°F balance point (~48% share in Oct/May,
         // ~24% in Nov/Mar, ~8–10% mild afternoon share in Dec–Feb while gas furnace covers freezing nights).
         const hpShare = Math.max(0.08, Math.min(0.6, 0.16 + avgTempC * 0.035))
         const cop = Math.max(2.2, Math.min(3.4, 2.7 + Math.max(0, avgTempC) * 0.055))
-        const hpKwh = (hddC * hpShare * 2.65 * sizeFactor * unitScale) / cop
-        const furnaceBlowerKwh = hddC * (1 - hpShare) * 0.14 * sizeFactor * unitScale
+        const hpKwh =
+          ((hddC * hpShare * 2.65 * sizeFactor * unitScale * envelope.heatingMult) / cop) *
+          hpDefrostMult
+        const furnaceBlowerKwh =
+          hddC * (1 - hpShare) * 0.14 * sizeFactor * unitScale * envelope.heatingMult
         heatKwh = hpKwh + furnaceBlowerKwh
       } else if (profile.heating === 'gas-propane') {
         // Furnace blower motor electricity only
-        heatKwh = hddC * 0.14 * sizeFactor * unitScale
+        heatKwh = hddC * 0.14 * sizeFactor * unitScale * envelope.heatingMult
       } else {
         // Wood / passive solar: minimal circulation fan
-        heatKwh = hddC * 0.05 * unitScale
+        heatKwh = hddC * 0.05 * unitScale * envelope.heatingMult
       }
     }
 
     // 3. Weather-driven space cooling: uses BOTH 24-hr mean CDD (humid nights) and afternoon high-temp CDD
-    // (critical in dry high-elevation climates where 85–90°F afternoons require AC despite cool 50–58°F nights!)
+    // (critical in dry high-elevation climates where 85–90°F afternoons require AC despite cool 50–58°F nights!),
+    // scaled by home envelope thermal efficiency and local psychrometric latent humidity load.
     const meanDailyCddC = Math.max(0, avgTempC - 18.3)
     const afternoonDailyCddC = Math.max(0, avgHighTempC - 23.0) * 0.55
     const cddC = Math.max(meanDailyCddC, afternoonDailyCddC) * days
     let coolKwh = 0
     if (coolUnits > 0 && cddC > 0) {
       const unitScale = multiUnitFactor(coolUnits)
+      const coolHumidityMult = computeCoolingHumidityMultiplier(profile.cooling, avgTempC, avgRhPct)
       if (profile.cooling === 'central-ac') {
         // EIA RECS calibrated (~425 kWh in July / ~1,150 kWh/yr for a typical 2,200 sq ft US home)
-        coolKwh = cddC * 2.35 * sizeFactor * unitScale
+        coolKwh = cddC * 2.35 * sizeFactor * unitScale * envelope.coolingMult * coolHumidityMult
       } else if (profile.cooling === 'mini-split') {
-        coolKwh = cddC * 1.5 * sizeFactor * unitScale
+        coolKwh = cddC * 1.5 * sizeFactor * unitScale * envelope.coolingMult * coolHumidityMult
       } else if (profile.cooling === 'swamp-cooler') {
-        coolKwh = cddC * 0.65 * unitScale
+        coolKwh = cddC * 0.65 * unitScale * envelope.coolingMult * coolHumidityMult
       }
     }
 
@@ -618,25 +840,42 @@ export function estimateMonthlyUsageFromProfile(
       specKwh += (0.8 + 0.3 * occupants) * days
     }
     if (profile.wholeHouseHumidifier === 'evaporative') {
-      // Fan-powered / bypass whole-house evaporative humidifier (~40-80W fan + solenoid during dry heating weather)
+      // Fan-powered / bypass whole-house evaporative humidifier (~40-80W fan + solenoid during dry heating weather),
+      // scaled by local psychrometric indoor moisture deficit and home air-exchange infiltration factor.
       const dryWinterDrive = Math.max(0, 14 - avgTempC)
       if (dryWinterDrive > 0) {
-        const evapDaily = (0.15 + Math.min(0.85, dryWinterDrive * 0.045)) * Math.sqrt(sizeFactor)
+        const humidRhScale = computeHumidifierHumidityScale(avgTempC, avgRhPct)
+        const evapDaily =
+          (0.15 + Math.min(0.85, dryWinterDrive * 0.045)) *
+          Math.sqrt(sizeFactor) *
+          envelope.infiltrationFactor *
+          humidRhScale
         specKwh += evapDaily * days
       }
     } else if (profile.wholeHouseHumidifier === 'steam') {
-      // Electrode / canister whole-house steam humidifier (1.7-3.8 kW boiling during cold dry winter heating calls)
+      // Electrode / canister whole-house steam humidifier (1.7-3.8 kW boiling during cold dry winter heating calls),
+      // scaled by local psychrometric indoor moisture deficit and home air-exchange infiltration factor.
       const dryWinterDrive = Math.max(0, 15 - avgTempC)
       if (dryWinterDrive > 0) {
-        const steamHumidDaily = (0.8 + Math.min(9.5, dryWinterDrive * 0.38)) * Math.pow(sizeFactor, 0.75)
+        const humidRhScale = computeHumidifierHumidityScale(avgTempC, avgRhPct)
+        const steamHumidDaily =
+          (0.8 + Math.min(9.5, dryWinterDrive * 0.38)) *
+          Math.pow(sizeFactor, 0.75) *
+          envelope.infiltrationFactor *
+          humidRhScale
         specKwh += steamHumidDaily * days
       }
     }
     if (profile.hasWholeHouseDehumidifier) {
-      // Whole-house ducted / crawlspace dehumidifier (~550-800W compressor cycling heavily in warm months, light year-round control)
+      // Whole-house ducted / crawlspace dehumidifier (~550-800W compressor cycling driven by outdoor dew point,
+      // outdoor RH, and envelope air-exchange infiltration).
       const warmDrive = Math.max(0, avgTempC - 8)
+      const dehumRhScale = computeDehumidifierHumidityScale(avgTempC, avgRhPct)
       const dehumDaily =
-        (0.9 + Math.min(5.2, warmDrive * 0.32)) * Math.pow(sizeFactor, 0.65)
+        (0.9 + Math.min(5.2, warmDrive * 0.32)) *
+        Math.pow(sizeFactor, 0.65) *
+        envelope.infiltrationFactor *
+        dehumRhScale
       specKwh += dehumDaily * days
     }
 
@@ -694,6 +933,7 @@ function buildNonEvHourlyLoadProfile(
   const isWinter = month <= 2 || month >= 10
   const isShoulderHeat = month === 3 || month === 4 || month === 9 || month === 10
   const isSummer = month >= 5 && month <= 8
+  const envelope = getHomeEnvelopeSpec(profile.homeEnvelope)
 
   // Realistic base standby curve: lower sleeping vampire draw (11 PM – 5 AM ~0.25) vs waking base (~0.40)
   const weekday = Array.from({ length: 24 }, (_, h) => (h >= 23 || h <= 4 ? 0.25 : 0.38))
@@ -749,7 +989,7 @@ function buildNonEvHourlyLoadProfile(
           : isShoulderHeat
             ? 0.42
             : 0.18
-    const heatScale = baseHeatScale * unitMult
+    const heatScale = baseHeatScale * unitMult * envelope.heatingMult
     for (let h = 0; h < 24; h++) {
       let factor = 0.65
       if (profile.heating === 'dual-fuel') {
@@ -770,7 +1010,8 @@ function buildNonEvHourlyLoadProfile(
     const unitMult = 1 + (profile.coolingUnits - 1) * 0.45
     const coolScale =
       (profile.cooling === 'central-ac' ? 1.25 : profile.cooling === 'mini-split' ? 0.7 : 0.38) *
-      unitMult
+      unitMult *
+      envelope.coolingMult
     const acThermalLagWeights: Record<number, number> = {
       12: 0.18,
       13: 0.34,
@@ -878,7 +1119,8 @@ function buildNonEvHourlyLoadProfile(
   // Whole-house humidifier (runs predominantly during cold dry winter/shoulder nights & mornings)
   if ((isWinter || isShoulderHeat) && profile.wholeHouseHumidifier !== 'none') {
     const isSteam = profile.wholeHouseHumidifier === 'steam'
-    const humidBase = isSteam ? (isWinter ? 0.42 : 0.18) : isWinter ? 0.06 : 0.03
+    const humidBase =
+      (isSteam ? (isWinter ? 0.42 : 0.18) : isWinter ? 0.06 : 0.03) * envelope.infiltrationFactor
     for (let h = 0; h < 24; h++) {
       // Higher humidity demand overnight & early morning when indoor heat cycles frequently
       const timeWeight = h >= 21 || h <= 8 ? 1.25 : h >= 11 && h <= 15 ? 0.55 : 0.9
@@ -889,7 +1131,8 @@ function buildNonEvHourlyLoadProfile(
 
   // Whole-house dehumidifier (steady compressor cycling, strongest in warm/humid afternoons through overnight)
   if (profile.hasWholeHouseDehumidifier) {
-    const dehumScale = isSummer ? 0.34 : isShoulderHeat ? 0.18 : 0.08
+    const dehumScale =
+      (isSummer ? 0.34 : isShoulderHeat ? 0.18 : 0.08) * envelope.infiltrationFactor
     for (let h = 0; h < 24; h++) {
       const timeWeight = h >= 13 && h <= 22 ? 1.2 : 0.85
       weekday[h] += dehumScale * timeWeight
@@ -1002,5 +1245,165 @@ export function getMonthlyHourlyLoadKw(
     weekdayEvKw,
     sundayEvKw,
     peakSpikeFactor: nonEv.monthlyPeakSpikeFactor,
+  }
+}
+
+export type MonthlyConsumptionSource = 'imported' | 'extrapolated' | 'manual' | 'estimated'
+
+export interface ResolvedEffectiveLoadData {
+  /** Effective 12-month kWh used across the UI and physics simulation */
+  monthlyUsageKwh: number[]
+  /** Unscaled Step 01 derived monthly breakdown */
+  derivedBreakdown: MonthlyUsageBreakdown
+  /** Provenance tag per calendar month (length 12) */
+  monthlySourceByMonth: MonthlyConsumptionSource[]
+  /** Number of calendar months directly backed by imported interval telemetry (0..12) */
+  measuredMonthCount: number
+  /** True when all 12 calendar months are backed by imported interval telemetry */
+  isFullYearImported: boolean
+  /** True when 1..11 months are imported and missing months are extrapolated from Step 01 */
+  isPartialYearImported: boolean
+  /**
+   * Overlapping-month calibration scale factor (measured / derived, clamped 0.35×..3.0×)
+   * applied to Step 01 estimates on unmeasured months. 1.0 when 0 or 12 months are imported.
+   */
+  extrapolationScale: number
+  /** Effective 24-hour weekday load curve (kW) per calendar month (length 12) */
+  weekdayKwByMonth: number[][]
+  /** Effective 24-hour weekend load curve (kW) per calendar month (length 12) */
+  weekendKwByMonth: number[][]
+}
+
+const EXTRAPOLATION_SCALE_MIN = 0.35
+const EXTRAPOLATION_SCALE_MAX = 3.0
+
+/**
+ * Resolves the single authoritative 12-month energy consumption and 24-hour load shapes
+ * by combining optional imported Green Button / interval telemetry, Step 01 household
+ * calibration, and optional Step 04 manual monthly utility-bill overrides.
+ *
+ * - 12/12 months imported: all 12 months come strictly from measured interval telemetry.
+ * - 1..11 months imported: measured months are locked to measured kWh; missing months use
+ *   Step 01's seasonal heating/cooling/EV shape scaled by the overlapping-month ratio
+ *   `sum(measured) / sum(derived)` (clamped 0.35×–3.0×), unless individually overridden in Step 04.
+ * - 0 months imported: preserves standard Step 01 derived or Step 04 custom monthly kWh behavior.
+ */
+export function resolveEffectiveLoadData(params: {
+  householdProfile: HouseholdProfile
+  climate: MonthlyClimateData[]
+  importedLoad?: ImportedLoadTelemetry | null
+  /** Legacy/standard full 12-month manual overrides (active when no importedLoad is present) */
+  customMonthlyUsageKwh?: number[] | null
+  /** Per-month manual overrides for missing months during partial-year imports (null = auto-extrapolated) */
+  customMonthlyOverridesByMonth?: Array<number | null> | null
+}): ResolvedEffectiveLoadData {
+  const {
+    householdProfile,
+    climate,
+    importedLoad,
+    customMonthlyUsageKwh,
+    customMonthlyOverridesByMonth,
+  } = params
+
+  const derivedBreakdown = estimateMonthlyUsageFromProfile(householdProfile, climate)
+  const measuredMonthCount = importedLoad
+    ? importedLoad.measuredMonths.reduce(
+        (cnt, isM, m) => cnt + (isM && importedLoad.monthlyMeasuredKwh[m] !== null ? 1 : 0),
+        0,
+      )
+    : 0
+
+  const isFullYearImported = measuredMonthCount === MONTHS_PER_YEAR
+  const isPartialYearImported = measuredMonthCount > 0 && measuredMonthCount < MONTHS_PER_YEAR
+
+  let extrapolationScale = 1.0
+  if (isPartialYearImported && importedLoad) {
+    let sumMeasured = 0
+    let sumDerived = 0
+    for (let m = 0; m < MONTHS_PER_YEAR; m++) {
+      if (importedLoad.measuredMonths[m] && importedLoad.monthlyMeasuredKwh[m] !== null) {
+        sumMeasured += Math.max(0, importedLoad.monthlyMeasuredKwh[m]!)
+        sumDerived += Math.max(1, derivedBreakdown.monthlyKwh[m])
+      }
+    }
+    if (sumDerived > 0 && sumMeasured > 0) {
+      const rawScale = sumMeasured / sumDerived
+      extrapolationScale =
+        Math.round(
+          Math.max(EXTRAPOLATION_SCALE_MIN, Math.min(EXTRAPOLATION_SCALE_MAX, rawScale)) * 1000,
+        ) / 1000
+    }
+  }
+
+  const monthlyUsageKwh: number[] = []
+  const monthlySourceByMonth: MonthlyConsumptionSource[] = []
+  const weekdayKwByMonth: number[][] = []
+  const weekendKwByMonth: number[][] = []
+
+  for (let m = 0; m < MONTHS_PER_YEAR; m++) {
+    const isMeasured = Boolean(
+      importedLoad &&
+        importedLoad.measuredMonths[m] &&
+        importedLoad.monthlyMeasuredKwh[m] !== null,
+    )
+
+    let kwh: number
+    let source: MonthlyConsumptionSource
+
+    if (isMeasured && importedLoad) {
+      kwh = Math.max(0, Math.round(importedLoad.monthlyMeasuredKwh[m]!))
+      source = 'imported'
+    } else if (measuredMonthCount > 0) {
+      const manualOverride = customMonthlyOverridesByMonth?.[m]
+      if (
+        manualOverride !== null &&
+        manualOverride !== undefined &&
+        Number.isFinite(manualOverride)
+      ) {
+        kwh = Math.max(0, Math.round(manualOverride))
+        source = 'manual'
+      } else {
+        kwh = Math.max(50, Math.round(derivedBreakdown.monthlyKwh[m] * extrapolationScale))
+        source = 'extrapolated'
+      }
+    } else if (customMonthlyUsageKwh && customMonthlyUsageKwh.length === MONTHS_PER_YEAR) {
+      kwh = Math.max(0, Math.round(customMonthlyUsageKwh[m] ?? derivedBreakdown.monthlyKwh[m]))
+      source = 'manual'
+    } else {
+      kwh = derivedBreakdown.monthlyKwh[m]
+      source = 'estimated'
+    }
+
+    monthlyUsageKwh.push(kwh)
+    monthlySourceByMonth.push(source)
+
+    if (isMeasured && importedLoad?.weekdayProfileByMonth[m]) {
+      const wd = importedLoad.weekdayProfileByMonth[m]!
+      const we = importedLoad.weekendProfileByMonth[m] ?? wd
+      weekdayKwByMonth.push(wd)
+      weekendKwByMonth.push(we)
+    } else {
+      const synthetic = getMonthlyHourlyLoadKw(
+        householdProfile,
+        m,
+        kwh,
+        DAYS_IN_MONTH[m],
+        climate[m]?.avgTempC,
+      )
+      weekdayKwByMonth.push(synthetic.weekdayKw)
+      weekendKwByMonth.push(synthetic.sundayKw)
+    }
+  }
+
+  return {
+    monthlyUsageKwh,
+    derivedBreakdown,
+    monthlySourceByMonth,
+    measuredMonthCount,
+    isFullYearImported,
+    isPartialYearImported,
+    extrapolationScale,
+    weekdayKwByMonth,
+    weekendKwByMonth,
   }
 }
