@@ -1,11 +1,10 @@
+import { STORAGE_KEYS } from '../../config/app'
 import type { NetMeteringRule, RatePeriod, RatePlan, UtilityProvider } from '../../types/models'
 import { ALL_US_UTILITY_PROVIDERS } from './index'
+import { DAY_GROUPS, RATE_TIER_COLORS } from './planBuilders'
 
-const STORAGE_KEY = 'free-the-sun:utility-providers:v7'
-const LEGACY_STORAGE_KEYS = [
-  'free-the-sun:utility-providers:v6',
-  'free-the-sun:utility-providers:v5',
-]
+const STORAGE_KEY = STORAGE_KEYS.utilityProviders
+const LEGACY_STORAGE_KEYS = STORAGE_KEYS.utilityProvidersLegacy
 
 /**
  * Default utility catalog covering all 50 US states + District of Columbia
@@ -239,15 +238,15 @@ export function createBlankRatePlan(codePrefix = 'Schedule CUSTOM'): RatePlan {
         name: 'On-Peak',
         tier: 'on-peak',
         energyRatePerKwh: 0.26,
-        windows: [{ daysOfWeek: [1, 2, 3, 4, 5], startHour: 16, endHour: 21 }],
-        color: '#b91c1c',
+        windows: [{ daysOfWeek: DAY_GROUPS.WEEKDAYS, startHour: 16, endHour: 21 }],
+        color: RATE_TIER_COLORS.onPeak,
       },
       {
         id: `${id}-offpeak`,
         name: 'Off-Peak',
         tier: 'off-peak',
         energyRatePerKwh: 0.09,
-        color: '#1b5e3a',
+        color: RATE_TIER_COLORS.offPeak,
       },
     ],
     netMetering: {
@@ -277,8 +276,8 @@ export function createNetBillingRatePlan(codePrefix = 'Schedule NBT / NEM 3.0'):
         tier: 'on-peak',
         energyRatePerKwh: 0.48,
         exportRatePerKwh: 0.22,
-        windows: [{ daysOfWeek: [0, 1, 2, 3, 4, 5, 6], startHour: 16, endHour: 21 }],
-        color: '#b91c1c',
+        windows: [{ daysOfWeek: DAY_GROUPS.ALL_DAYS, startHour: 16, endHour: 21 }],
+        color: RATE_TIER_COLORS.onPeak,
       },
       {
         id: `${id}-offpeak`,
@@ -286,7 +285,7 @@ export function createNetBillingRatePlan(codePrefix = 'Schedule NBT / NEM 3.0'):
         tier: 'off-peak',
         energyRatePerKwh: 0.28,
         exportRatePerKwh: 0.045,
-        color: '#1b5e3a',
+        color: RATE_TIER_COLORS.offPeak,
       },
     ],
     netMetering: {

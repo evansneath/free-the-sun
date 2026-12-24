@@ -1,26 +1,29 @@
 import type { UtilityProvider } from '../../types/models'
 import {
+  DAY_GROUPS,
+  DEFAULT_TARIFF_EFFECTIVE_DATE,
   makeMultiPeriodPlan,
   makeSeasonalStandardPlan,
   makeSeasonalTouPlan,
   makeStandardPlan,
   makeTouPlan,
+  RATE_TIER_COLORS,
+  SEASON_MONTHS,
 } from './planBuilders'
 
-const WEEKDAYS = [1, 2, 3, 4, 5]
-const WEEKENDS = [0, 6]
-const MON_SAT = [1, 2, 3, 4, 5, 6]
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
-const JUN_SEP = [5, 6, 7, 8]
-const OCT_MAY = [0, 1, 2, 3, 4, 9, 10, 11]
-const JUN_OCT = [5, 6, 7, 8, 9]
-const NOV_MAY = [0, 1, 2, 3, 4, 10, 11]
-const MAY_OCT = [4, 5, 6, 7, 8, 9]
-const NOV_APR = [0, 1, 2, 3, 10, 11]
-const JUL_AUG = [6, 7]
-const SRP_SUMMER_SHOULDER = [4, 5, 8, 9] // May, Jun, Sep, Oct
-const APR_SEP = [3, 4, 5, 6, 7, 8]
-const JUN_AUG = [5, 6, 7]
+const { WEEKDAYS, WEEKENDS, MON_SAT, ALL_DAYS } = DAY_GROUPS
+const {
+  JUN_SEP,
+  OCT_MAY,
+  JUN_OCT,
+  NOV_MAY,
+  MAY_OCT,
+  NOV_APR,
+  JUL_AUG,
+  MAY_JUN_SEP_OCT: SRP_SUMMER_SHOULDER,
+  APR_SEP,
+  JUN_AUG,
+} = SEASON_MONTHS
 
 /**
  * Western US Electric Utility Providers (13 states: AK, AZ, CA, CO, HI, ID, MT, NM, NV, OR, UT, WA, WY).
@@ -131,7 +134,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0686,
             months: MAY_OCT,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 19 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'aps-tou-sum-off',
@@ -140,7 +143,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.1235,
             exportRatePerKwh: 0.0686,
             months: MAY_OCT,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'aps-tou-win-peak',
@@ -150,7 +153,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0686,
             months: NOV_APR,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 19 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'aps-tou-win-super',
@@ -160,7 +163,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0686,
             months: NOV_APR,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 10, endHour: 15 }],
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
           {
             id: 'aps-tou-win-off',
@@ -169,7 +172,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.1235,
             exportRatePerKwh: 0.0686,
             months: NOV_APR,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -193,7 +196,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0686,
             months: MAY_OCT,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 19 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'aps-r3-sum-off',
@@ -202,7 +205,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.0594,
             exportRatePerKwh: 0.0686,
             months: MAY_OCT,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'aps-r3-win-peak',
@@ -212,7 +215,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0686,
             months: NOV_APR,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 19 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'aps-r3-win-super',
@@ -222,7 +225,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0686,
             months: NOV_APR,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 10, endHour: 15 }],
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
           {
             id: 'aps-r3-win-off',
@@ -231,7 +234,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.0594,
             exportRatePerKwh: 0.0686,
             months: NOV_APR,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         demandRate: 19.59,
@@ -277,7 +280,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0281,
             months: JUL_AUG,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 14, endHour: 20 }],
-            color: '#991b1b',
+            color: RATE_TIER_COLORS.onPeakHigh,
           },
           {
             id: 'srp-e27-spk-off',
@@ -286,7 +289,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.045,
             exportRatePerKwh: 0.0281,
             months: JUL_AUG,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'srp-e27-sum-peak',
@@ -296,7 +299,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0281,
             months: SRP_SUMMER_SHOULDER,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 14, endHour: 20 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'srp-e27-sum-off',
@@ -305,7 +308,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.043,
             exportRatePerKwh: 0.0281,
             months: SRP_SUMMER_SHOULDER,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
           {
             id: 'srp-e27-win-peak',
@@ -318,7 +321,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 5, endHour: 9 },
               { daysOfWeek: WEEKDAYS, startHour: 17, endHour: 21 },
             ],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'srp-e27-win-off',
@@ -327,7 +330,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.041,
             exportRatePerKwh: 0.0281,
             months: NOV_APR,
-            color: '#166534',
+            color: RATE_TIER_COLORS.offPeakDeep,
           },
         ],
         demandRate: 15.5,
@@ -379,7 +382,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0281,
             months: JUL_AUG,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 14, endHour: 20 }],
-            color: '#991b1b',
+            color: RATE_TIER_COLORS.onPeakHigh,
           },
           {
             id: 'srp-e26-spk-off',
@@ -388,7 +391,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.088,
             exportRatePerKwh: 0.0281,
             months: JUL_AUG,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'srp-e26-sum-peak',
@@ -398,7 +401,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.0281,
             months: SRP_SUMMER_SHOULDER,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 14, endHour: 20 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'srp-e26-sum-off',
@@ -407,7 +410,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.084,
             exportRatePerKwh: 0.0281,
             months: SRP_SUMMER_SHOULDER,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
           {
             id: 'srp-e26-win-peak',
@@ -420,7 +423,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 5, endHour: 9 },
               { daysOfWeek: WEEKDAYS, startHour: 17, endHour: 21 },
             ],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'srp-e26-win-off',
@@ -429,7 +432,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.081,
             exportRatePerKwh: 0.0281,
             months: NOV_APR,
-            color: '#166534',
+            color: RATE_TIER_COLORS.offPeakDeep,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -529,7 +532,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.22,
             months: JUN_SEP,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'pge-eelec-sum-part',
@@ -542,7 +545,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: ALL_DAYS, startHour: 15, endHour: 16 },
               { daysOfWeek: ALL_DAYS, startHour: 21, endHour: 24 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'pge-eelec-sum-off',
@@ -551,7 +554,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.334,
             exportRatePerKwh: 0.048,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'pge-eelec-win-peak',
@@ -561,7 +564,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.09,
             months: OCT_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'pge-eelec-win-part',
@@ -574,7 +577,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: ALL_DAYS, startHour: 15, endHour: 16 },
               { daysOfWeek: ALL_DAYS, startHour: 21, endHour: 24 },
             ],
-            color: '#b45309',
+            color: RATE_TIER_COLORS.midPeakWinter,
           },
           {
             id: 'pge-eelec-win-off',
@@ -583,7 +586,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.285,
             exportRatePerKwh: 0.042,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -647,7 +650,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.2,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'sce-prime-sum-wknd',
@@ -657,7 +660,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.14,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKENDS, startHour: 16, endHour: 21 }],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'sce-prime-sum-off',
@@ -666,7 +669,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.26,
             exportRatePerKwh: 0.045,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'sce-prime-win-mid',
@@ -676,7 +679,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.085,
             months: OCT_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'sce-prime-win-super',
@@ -686,7 +689,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.038,
             months: OCT_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 8, endHour: 16 }],
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
           {
             id: 'sce-prime-win-off',
@@ -695,7 +698,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.3,
             exportRatePerKwh: 0.042,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -720,7 +723,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.19,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'sce-49-sum-wknd',
@@ -730,7 +733,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.13,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKENDS, startHour: 16, endHour: 21 }],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'sce-49-sum-off',
@@ -739,7 +742,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.33,
             exportRatePerKwh: 0.045,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'sce-49-win-mid',
@@ -749,7 +752,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.08,
             months: OCT_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'sce-49-win-super',
@@ -759,7 +762,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.038,
             months: OCT_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 8, endHour: 16 }],
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
           {
             id: 'sce-49-win-off',
@@ -768,7 +771,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.35,
             exportRatePerKwh: 0.042,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -806,7 +809,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.22,
             months: JUN_OCT,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'sdge-ev5-sum-super',
@@ -819,7 +822,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 0, endHour: 6 },
               { daysOfWeek: WEEKENDS, startHour: 0, endHour: 14 },
             ],
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
           {
             id: 'sdge-ev5-sum-off',
@@ -828,7 +831,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.496,
             exportRatePerKwh: 0.05,
             months: JUN_OCT,
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'sdge-ev5-win-peak',
@@ -838,7 +841,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.09,
             months: NOV_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'sdge-ev5-win-super',
@@ -851,7 +854,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 0, endHour: 6 },
               { daysOfWeek: WEEKENDS, startHour: 0, endHour: 14 },
             ],
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
           {
             id: 'sdge-ev5-win-off',
@@ -860,7 +863,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.466,
             exportRatePerKwh: 0.045,
             months: NOV_MAY,
-            color: '#b45309',
+            color: RATE_TIER_COLORS.midPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -885,7 +888,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.2,
             months: JUN_OCT,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'sdge-dr1-sum-super',
@@ -899,7 +902,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 10, endHour: 14 },
               { daysOfWeek: WEEKENDS, startHour: 0, endHour: 14 },
             ],
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
           {
             id: 'sdge-dr1-sum-off',
@@ -908,7 +911,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.475,
             exportRatePerKwh: 0.05,
             months: JUN_OCT,
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'sdge-dr1-win-peak',
@@ -918,7 +921,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.085,
             months: NOV_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 16, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'sdge-dr1-win-super',
@@ -932,7 +935,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 10, endHour: 14 },
               { daysOfWeek: WEEKENDS, startHour: 0, endHour: 14 },
             ],
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
           {
             id: 'sdge-dr1-win-off',
@@ -941,7 +944,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.46,
             exportRatePerKwh: 0.045,
             months: NOV_MAY,
-            color: '#b45309',
+            color: RATE_TIER_COLORS.midPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -1001,7 +1004,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.375,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 13, endHour: 17 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'ladwp-r1b-sum-low',
@@ -1013,7 +1016,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 10, endHour: 13 },
               { daysOfWeek: WEEKDAYS, startHour: 17, endHour: 20 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'ladwp-r1b-sum-base',
@@ -1021,7 +1024,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.228,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'ladwp-r1b-win-high',
@@ -1030,7 +1033,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.285,
             months: OCT_MAY,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 13, endHour: 17 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'ladwp-r1b-win-low',
@@ -1042,7 +1045,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 10, endHour: 13 },
               { daysOfWeek: WEEKDAYS, startHour: 17, endHour: 20 },
             ],
-            color: '#b45309',
+            color: RATE_TIER_COLORS.midPeakWinter,
           },
           {
             id: 'ladwp-r1b-win-base',
@@ -1050,7 +1053,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.225,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'dollar-bank',
@@ -1087,7 +1090,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.074,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 17, endHour: 20 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'smud-sum-mid',
@@ -1100,7 +1103,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 12, endHour: 17 },
               { daysOfWeek: WEEKDAYS, startHour: 20, endHour: 24 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'smud-sum-off',
@@ -1109,7 +1112,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.155,
             exportRatePerKwh: 0.074,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'smud-win-peak',
@@ -1119,7 +1122,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.074,
             months: OCT_MAY,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 17, endHour: 20 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'smud-win-off',
@@ -1128,7 +1131,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.1285,
             exportRatePerKwh: 0.074,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -1162,7 +1165,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
         name: 'Residential Time-of-Use (Default)',
         summary:
           'Seasonal 2-tier Time-of-Use (effective rates incl. ~29% ECA & bill riders, aligned with R-OO): On-Peak weekdays 5–9 PM ($0.275 summer / $0.236 winter; base $0.213 / $0.183); Off-Peak all other hours & weekends ($0.102 summer / $0.088 winter; base $0.079 / $0.068).',
-        effectiveDate: '2026-01-01',
+        effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
         monthlyBaseChargeUsd: 7.1,
         holidayOffPeak: true,
         isDefault: true,
@@ -1174,7 +1177,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.275,
             months: [5, 6, 7, 8], // Jun–Sep
             windows: [{ daysOfWeek: [1, 2, 3, 4, 5], startHour: 17, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'xcel-win-peak',
@@ -1183,7 +1186,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.236,
             months: [0, 1, 2, 3, 4, 9, 10, 11],
             windows: [{ daysOfWeek: [1, 2, 3, 4, 5], startHour: 17, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'xcel-sum-off',
@@ -1191,7 +1194,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.102,
             months: [5, 6, 7, 8],
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'xcel-win-off',
@@ -1199,7 +1202,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.088,
             months: [0, 1, 2, 3, 4, 9, 10, 11],
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMetering: {
@@ -1216,7 +1219,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
         name: 'Residential Opt-Out Flat Rate',
         summary:
           'Seasonal flat energy rate with no peak windows ($0.145/kWh summer effective, $0.122/kWh winter effective incl. ECA & bill riders).',
-        effectiveDate: '2026-01-01',
+        effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
         monthlyBaseChargeUsd: 7.1,
         periods: [
           {
@@ -1225,7 +1228,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.145,
             months: [5, 6, 7, 8],
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
           {
             id: 'xcel-flat-win',
@@ -1233,7 +1236,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.122,
             months: [0, 1, 2, 3, 4, 9, 10, 11],
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
         ],
         netMetering: {
@@ -1307,7 +1310,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
         name: 'Residential Time-of-Day (Default)',
         summary:
           'Default smart-meter Time-of-Day rate (eff. Oct 2025 / 2026 incl. ~4.3¢ ECA/ECC): Summer On-Peak Jun–Sep 5–9 PM M–F ($0.333/kWh), Winter On-Peak 5–9 PM M–F ($0.188/kWh), Off-Peak all other hours ($0.115/kWh); $20.78/mo Access & Facilities.',
-        effectiveDate: '2026-01-01',
+        effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
         monthlyBaseChargeUsd: 20.78,
         holidayOffPeak: true,
         isDefault: true,
@@ -1319,7 +1322,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.333,
             months: [5, 6, 7, 8], // Jun–Sep
             windows: [{ daysOfWeek: [1, 2, 3, 4, 5], startHour: 17, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'csu-win-peak',
@@ -1328,14 +1331,14 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.188,
             months: [0, 1, 2, 3, 4, 9, 10, 11],
             windows: [{ daysOfWeek: [1, 2, 3, 4, 5], startHour: 17, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'csu-offpeak',
             name: 'Off-Peak',
             tier: 'off-peak',
             energyRatePerKwh: 0.115,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
         ],
         netMetering: {
@@ -1376,7 +1379,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
         name: 'Residential Time-of-Day (Mandatory)',
         summary:
           '2026 Municipal Time-of-Day rate: Summer On-Peak (May–Sep, 2–7 PM M–F) $0.3230/kWh; Non-Summer On-Peak (5–9 PM M–F) $0.2978/kWh; Off-Peak $0.0898/kWh.',
-        effectiveDate: '2026-01-01',
+        effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
         monthlyBaseChargeUsd: 12.67,
         holidayOffPeak: true,
         isDefault: true,
@@ -1388,7 +1391,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.323,
             months: [4, 5, 6, 7, 8],
             windows: [{ daysOfWeek: [1, 2, 3, 4, 5], startHour: 14, endHour: 19 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'fcu-win-peak',
@@ -1397,14 +1400,14 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.2978,
             months: [0, 1, 2, 3, 9, 10, 11],
             windows: [{ daysOfWeek: [1, 2, 3, 4, 5], startHour: 17, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'fcu-offpeak',
             name: 'Off-Peak',
             tier: 'off-peak',
             energyRatePerKwh: 0.0898,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
         ],
         netMetering: {
@@ -1431,7 +1434,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
         code: 'Schedule R',
         name: 'Residential Seasonal Service',
         summary: 'Community-owned utility: $17.50/mo base plus ~$0.128/kWh summer blended (Jul–Oct) / ~$0.114/kWh non-summer blended (Nov–Jun).',
-        effectiveDate: '2026-01-01',
+        effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
         monthlyBaseChargeUsd: 17.5,
         isDefault: true,
         periods: [
@@ -1441,7 +1444,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.128,
             months: [6, 7, 8, 9],
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
           {
             id: 'lpc-win',
@@ -1449,7 +1452,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.114,
             months: [0, 1, 2, 3, 4, 5, 10, 11],
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
         ],
         netMetering: {
@@ -1476,7 +1479,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
         code: 'Schedule R',
         name: 'Residential Seasonal Service',
         summary: 'Municipal electric service: $20.97/mo base plus $0.1530/kWh summer (Jul–Oct) and $0.1127/kWh non-summer (Nov–Jun).',
-        effectiveDate: '2026-01-01',
+        effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
         monthlyBaseChargeUsd: 20.97,
         isDefault: true,
         periods: [
@@ -1486,7 +1489,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.153,
             months: [6, 7, 8, 9],
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
           {
             id: 'lwp-win',
@@ -1494,7 +1497,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.1127,
             months: [0, 1, 2, 3, 4, 5, 10, 11],
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
         ],
         netMetering: {
@@ -2433,7 +2436,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.66,
             exportRatePerKwh: 0.24,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 17, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'heco-daytime',
@@ -2442,7 +2445,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.22,
             exportRatePerKwh: 0.045,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 9, endHour: 17 }],
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
           {
             id: 'heco-overnight',
@@ -2450,7 +2453,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'mid-peak',
             energyRatePerKwh: 0.44,
             exportRatePerKwh: 0.08,
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -2864,7 +2867,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'on-peak',
             energyRatePerKwh: 0.4313,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 17, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'pge-or-mid',
@@ -2872,14 +2875,14 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'mid-peak',
             energyRatePerKwh: 0.167,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 7, endHour: 17 }],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'pge-or-off',
             name: 'Off-Peak',
             tier: 'off-peak',
             energyRatePerKwh: 0.0893,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
         ],
         netMeteringMode: 'dollar-bank',
@@ -3086,7 +3089,7 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'on-peak',
             energyRatePerKwh: 0.161,
             windows: [{ daysOfWeek: MON_SAT, startHour: 17, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'scl-rst-mid',
@@ -3098,14 +3101,14 @@ export const WEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: MON_SAT, startHour: 21, endHour: 24 },
               { daysOfWeek: [0], startHour: 6, endHour: 24 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'scl-rst-off',
             name: 'Off-Peak',
             tier: 'off-peak',
             energyRatePerKwh: 0.0805,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
         ],
         netMeteringMode: 'dollar-bank',

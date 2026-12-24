@@ -1,3 +1,24 @@
+import { STORAGE_KEYS } from '../config/app'
+import {
+  DEFAULT_BATTERY_BACKUP_HOURS,
+  DEFAULT_BATTERY_BACKUP_KWH,
+  DEFAULT_BATTERY_RESERVE_PCT,
+  DEFAULT_TAX_CREDIT_PCT,
+  DEFAULT_UTILITY_ESCALATION_PCT,
+  EV_BOUNDS,
+  EV_DEFAULTS,
+  MAX_ANNUAL_VPP_CREDIT_USD,
+  MAX_BATTERY_BACKUP_HOURS,
+  MAX_BATTERY_BACKUP_KWH,
+  MAX_EV_VEHICLES,
+  MAX_TAX_CREDIT_PCT,
+  MAX_USER_RESERVE_PCT,
+  MAX_UTILITY_ESCALATION_PCT,
+  MIN_BATTERY_BACKUP_HOURS,
+  MIN_BATTERY_BACKUP_KWH,
+  MIN_UTILITY_ESCALATION_PCT,
+  MONTHS_PER_YEAR,
+} from '../config/constants'
 import { BATTERY_CATALOG, SOLAR_PANEL_PRESETS } from '../data/equipment'
 import { DEFAULT_HOUSEHOLD_PROFILE, getDefaultEvStartHour } from '../engine/loadProfile'
 import { DEFAULT_FINANCING_OPTIONS } from '../engine/recommender'
@@ -14,8 +35,8 @@ import type {
   SolarPanelSpec,
 } from '../types/models'
 
-export const SESSION_STORAGE_KEY = 'free-the-sun:session:v1'
-export const CACHE_PREF_STORAGE_KEY = 'free-the-sun:cache-enabled:v1'
+export const SESSION_STORAGE_KEY = STORAGE_KEYS.session
+export const CACHE_PREF_STORAGE_KEY = STORAGE_KEYS.cacheEnabled
 
 export function loadCachePreference(): boolean {
   try {
@@ -134,7 +155,7 @@ const VALID_EV_CLASSES = new Set<EvVehicleClass>(['sedan', 'suv', 'truck', 'phev
 function sanitizeEvVehicles(raw: unknown): EvVehicleProfile[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const out: EvVehicleProfile[] = []
-  for (let i = 0; i < Math.min(6, raw.length); i++) {
+  for (let i = 0; i < Math.min(MAX_EV_VEHICLES, raw.length); i++) {
     const item = raw[i]
     if (!isObjectRecord(item)) continue
     const schedule =
@@ -148,13 +169,64 @@ function sanitizeEvVehicles(raw: unknown): EvVehicleProfile[] | undefined {
       id: typeof item.id === 'string' && item.id.trim() ? item.id : `ev-${i + 1}`,
       name: typeof item.name === 'string' && item.name.trim() ? item.name : `EV ${i + 1}`,
       vehicleClass,
-      commuteMilesPerDay: Math.round(clampNum(item.commuteMilesPerDay, 0, 1000, 30)),
-      commuteDaysPerWeek: Math.round(clampNum(item.commuteDaysPerWeek, 0, 7, 5)),
-      extraMilesPerWeek: Math.round(clampNum(item.extraMilesPerWeek, 0, 5000, 60)),
-      efficiencyMiPerKwh: Math.round(clampNum(item.efficiencyMiPerKwh, 1.2, 6.0, 3.3) * 10) / 10,
-      homeChargingSharePct: Math.round(clampNum(item.homeChargingSharePct, 10, 100, 90)),
-      chargingOverheadPct: Math.round(clampNum(item.chargingOverheadPct, 0, 40, 12)),
-      chargerPowerKw: Math.round(clampNum(item.chargerPowerKw, 1.0, 19.2, 7.2) * 10) / 10,
+      commuteMilesPerDay: Math.round(
+        clampNum(
+          item.commuteMilesPerDay,
+          EV_BOUNDS.commuteMiles.min,
+          EV_BOUNDS.commuteMiles.max,
+          EV_DEFAULTS.commuteMilesPerDay,
+        ),
+      ),
+      commuteDaysPerWeek: Math.round(
+        clampNum(
+          item.commuteDaysPerWeek,
+          EV_BOUNDS.commuteDays.min,
+          EV_BOUNDS.commuteDays.max,
+          EV_DEFAULTS.commuteDaysPerWeek,
+        ),
+      ),
+      extraMilesPerWeek: Math.round(
+        clampNum(
+          item.extraMilesPerWeek,
+          EV_BOUNDS.extraMiles.min,
+          EV_BOUNDS.extraMiles.max,
+          EV_DEFAULTS.extraMilesPerWeek,
+        ),
+      ),
+      efficiencyMiPerKwh:
+        Math.round(
+          clampNum(
+            item.efficiencyMiPerKwh,
+            EV_BOUNDS.efficiency.min,
+            EV_BOUNDS.efficiency.max,
+            EV_DEFAULTS.efficiencyMiPerKwh,
+          ) * 10,
+        ) / 10,
+      homeChargingSharePct: Math.round(
+        clampNum(
+          item.homeChargingSharePct,
+          EV_BOUNDS.homeSharePct.min,
+          EV_BOUNDS.homeSharePct.max,
+          EV_DEFAULTS.homeChargingSharePct,
+        ),
+      ),
+      chargingOverheadPct: Math.round(
+        clampNum(
+          item.chargingOverheadPct,
+          EV_BOUNDS.overheadPct.min,
+          EV_BOUNDS.overheadPct.max,
+          EV_DEFAULTS.chargingOverheadPct,
+        ),
+      ),
+      chargerPowerKw:
+        Math.round(
+          clampNum(
+            item.chargerPowerKw,
+            EV_BOUNDS.chargerKw.min,
+            EV_BOUNDS.chargerKw.max,
+            EV_DEFAULTS.chargerPowerKw,
+          ) * 10,
+        ) / 10,
       schedule,
       startHour: Math.round(clampNum(item.startHour, 0, 23, getDefaultEvStartHour(schedule))),
     })
@@ -182,9 +254,9 @@ function sanitizeFinancingOptions(raw: unknown): FinancingOptions | undefined {
 }
 
 function parseCustomClimate(raw: unknown): MonthlyClimateData[] | null {
-  if (!Array.isArray(raw) || raw.length !== 12) return null
+  if (!Array.isArray(raw) || raw.length !== MONTHS_PER_YEAR) return null
   const out: MonthlyClimateData[] = []
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < MONTHS_PER_YEAR; i++) {
     const item = raw[i]
     if (!isObjectRecord(item) || typeof item.monthName !== 'string') return null
     if (!isFiniteNum(item.cloudCoverPct) || !isFiniteNum(item.avgTempC)) return null
@@ -316,13 +388,34 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
               ? undefined
               : DEFAULT_HOUSEHOLD_PROFILE.batteryBackupMode,
           batteryBackupHours: isFiniteNum(rawHp.batteryBackupHours)
-            ? Math.round(clampNum(rawHp.batteryBackupHours, 1, 1000, 8) * 2) / 2
+            ? Math.round(
+                clampNum(
+                  rawHp.batteryBackupHours,
+                  MIN_BATTERY_BACKUP_HOURS,
+                  MAX_BATTERY_BACKUP_HOURS,
+                  DEFAULT_BATTERY_BACKUP_HOURS,
+                ) * 2,
+              ) / 2
             : DEFAULT_HOUSEHOLD_PROFILE.batteryBackupHours,
           batteryBackupKwh: isFiniteNum(rawHp.batteryBackupKwh)
-            ? Math.round(clampNum(rawHp.batteryBackupKwh, 0.5, 5000, 5) * 10) / 10
+            ? Math.round(
+                clampNum(
+                  rawHp.batteryBackupKwh,
+                  MIN_BATTERY_BACKUP_KWH,
+                  MAX_BATTERY_BACKUP_KWH,
+                  DEFAULT_BATTERY_BACKUP_KWH,
+                ) * 10,
+              ) / 10
             : DEFAULT_HOUSEHOLD_PROFILE.batteryBackupKwh,
           batteryReservePct: isFiniteNum(rawHp.batteryReservePct)
-            ? Math.round(clampNum(rawHp.batteryReservePct, 0, 80, 20))
+            ? Math.round(
+                clampNum(
+                  rawHp.batteryReservePct,
+                  0,
+                  MAX_USER_RESERVE_PCT,
+                  DEFAULT_BATTERY_RESERVE_PCT,
+                ),
+              )
             : DEFAULT_HOUSEHOLD_PROFILE.batteryReservePct,
         }
         if (evVehicles !== undefined) {
@@ -340,8 +433,8 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
       panelSpec: sanitizePanelSpec(parsed.panelSpec),
       batterySpec: sanitizeBatterySpec(parsed.batterySpec),
       taxCreditPct: isFiniteNum(parsed.taxCreditPct)
-        ? Math.max(0, Math.min(60, parsed.taxCreditPct))
-        : 0,
+        ? Math.max(0, Math.min(MAX_TAX_CREDIT_PCT, parsed.taxCreditPct))
+        : DEFAULT_TAX_CREDIT_PCT,
       solarFlatRebateUsd: isFiniteNum(parsed.solarFlatRebateUsd)
         ? Math.max(0, parsed.solarFlatRebateUsd)
         : 0,
@@ -349,11 +442,14 @@ export function parseSessionJson(raw: string): PersistedSessionV1 | null {
         ? Math.max(0, parsed.batteryFlatRebateUsd)
         : 0,
       annualBatteryVppCreditUsd: isFiniteNum(parsed.annualBatteryVppCreditUsd)
-        ? Math.max(0, Math.min(50000, parsed.annualBatteryVppCreditUsd))
+        ? Math.max(0, Math.min(MAX_ANNUAL_VPP_CREDIT_USD, parsed.annualBatteryVppCreditUsd))
         : 0,
       utilityEscalationPct: isFiniteNum(parsed.utilityEscalationPct)
-        ? Math.max(0, Math.min(12, parsed.utilityEscalationPct))
-        : 2.5,
+        ? Math.max(
+            MIN_UTILITY_ESCALATION_PCT,
+            Math.min(MAX_UTILITY_ESCALATION_PCT, parsed.utilityEscalationPct),
+          )
+        : DEFAULT_UTILITY_ESCALATION_PCT,
       financingOptions: sanitizeFinancingOptions(parsed.financingOptions),
       overridePanelCount:
         parsed.overridePanelCount === null

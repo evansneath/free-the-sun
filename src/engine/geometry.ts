@@ -1,3 +1,4 @@
+import { DEG_TO_RAD, EARTH_WGS84_RADIUS_M, RAD_TO_DEG } from '../config/constants'
 import type {
   LatLng,
   MonthlyClimateData,
@@ -13,9 +14,9 @@ import {
   precomputeSiteSolarPositions8760,
 } from './solar'
 
-const EARTH_RADIUS_M = 6378137
-const DEG2RAD = Math.PI / 180
-const RAD2DEG = 180 / Math.PI
+const EARTH_RADIUS_M = EARTH_WGS84_RADIUS_M
+const DEG2RAD = DEG_TO_RAD
+const RAD2DEG = RAD_TO_DEG
 
 export interface Point2D {
   x: number // East (meters)

@@ -1,4 +1,12 @@
+import {
+  HOURS_PER_YEAR,
+  MAX_SIMULATION_RESERVE_PCT,
+  MIN_BATTERY_RTE,
+  MIN_INVERTER_EFFICIENCY,
+  MIN_OFF_GRID_RESERVE_PCT,
+} from '../config/constants'
 import { DAYS_IN_MONTH, MONTH_NAMES, MONTH_START_DAY_INDEX } from '../data/climate'
+import { RATE_TIER_COLORS } from '../data/utilities/planBuilders'
 import type {
   BatterySpec,
   GridConnectionMode,
@@ -282,8 +290,8 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
   const hasBattery = batteryUnits > 0
   const totalCapacityKwh = batteryUnits * batterySpec.usableCapacityKwh
   const clampedReservePct = isOffGrid
-    ? Math.min(60, Math.max(5, reservePct))
-    : Math.min(60, Math.max(0, reservePct))
+    ? Math.min(MAX_SIMULATION_RESERVE_PCT, Math.max(MIN_OFF_GRID_RESERVE_PCT, reservePct))
+    : Math.min(MAX_SIMULATION_RESERVE_PCT, Math.max(0, reservePct))
   const minEnergyKwh = totalCapacityKwh * (clampedReservePct / 100)
   const usableSwingKwh = Math.max(0, totalCapacityKwh - minEnergyKwh)
 
@@ -297,7 +305,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
             name: 'Off-Grid',
             tier: 'flat' as const,
             energyRatePerKwh: 0,
-            color: '#171917',
+            color: RATE_TIER_COLORS.offGrid,
           }
         : getRatePeriodForHour(plan, month, dayOfWeek, h),
     )
@@ -436,8 +444,10 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
     batteryUnits,
   )
 
-  const invEff = Math.max(0.88, Math.min(1, batterySpec.inverterEfficiency))
-  const oneWayEff = Math.sqrt(Math.max(0.7, Math.min(1, batterySpec.roundTripEfficiency)))
+  const invEff = Math.max(MIN_INVERTER_EFFICIENCY, Math.min(1, batterySpec.inverterEfficiency))
+  const oneWayEff = Math.sqrt(
+    Math.max(MIN_BATTERY_RTE, Math.min(1, batterySpec.roundTripEfficiency)),
+  )
   // hourlySolarKw already incorporates DC->AC invEff; DC-coupled PV charging bypasses that first inversion
   const isDcCoupled = batterySpec.expansionArchitecture === 'dc-expansion'
   const solarChargeEff = isDcCoupled ? Math.min(0.985, oneWayEff / invEff) : oneWayEff
@@ -1234,16 +1244,19 @@ export function evaluateRatePlan(params: {
   })
 
   const effectiveReservePct = isOffGrid
-    ? Math.max(5, resolvedBackupReserve.enabled ? resolvedBackupReserve.effectiveReservePct : 10)
+    ? Math.max(
+        MIN_OFF_GRID_RESERVE_PCT,
+        resolvedBackupReserve.enabled ? resolvedBackupReserve.effectiveReservePct : 10,
+      )
     : resolvedBackupReserve.enabled
       ? resolvedBackupReserve.effectiveReservePct
       : 0
 
   const useContinuous365Day = Boolean(
     siteWeather &&
-      siteWeather.hourlyGhiWm2.length === 8760 &&
+      siteWeather.hourlyGhiWm2.length === HOURS_PER_YEAR &&
       hourlySolarKw8760 &&
-      hourlySolarKw8760.length === 8760,
+      hourlySolarKw8760.length === HOURS_PER_YEAR,
   )
 
   interface RawMonthSim {
@@ -1280,7 +1293,7 @@ export function evaluateRatePlan(params: {
       name: 'Off-Grid',
       tier: 'flat',
       energyRatePerKwh: 0,
-      color: '#171917',
+      color: RATE_TIER_COLORS.offGrid,
     }
     const offGridPeriods24 = Array.from({ length: 24 }, () => offGridPeriod)
     const falseFlags24 = Array.from({ length: 24 }, () => false)
@@ -1329,8 +1342,8 @@ export function evaluateRatePlan(params: {
 
     const totalCapKwh = batteryUnits * batterySpec.usableCapacityKwh
     const clampedRes = isOffGrid
-      ? Math.min(60, Math.max(5, effectiveReservePct))
-      : Math.min(60, Math.max(0, effectiveReservePct))
+      ? Math.min(MAX_SIMULATION_RESERVE_PCT, Math.max(MIN_OFF_GRID_RESERVE_PCT, effectiveReservePct))
+      : Math.min(MAX_SIMULATION_RESERVE_PCT, Math.max(0, effectiveReservePct))
     const minSocKwh = totalCapKwh * (clampedRes / 100)
     let runningSoc =
       batteryUnits > 0 ? Math.max(minSocKwh, totalCapKwh * (isOffGrid ? 0.75 : 0.45)) : 0
@@ -1733,7 +1746,13 @@ export function evaluateRatePlan(params: {
           const stormLoad = baseLoadKw.map((v) => v * sLoadMult)
 
           const totalCapKwh = batteryUnits * batterySpec.usableCapacityKwh
-          const minSocKwh = totalCapKwh * (Math.min(60, Math.max(5, effectiveReservePct)) / 100)
+          const minSocKwh =
+            totalCapKwh *
+            (Math.min(
+              MAX_SIMULATION_RESERVE_PCT,
+              Math.max(MIN_OFF_GRID_RESERVE_PCT, effectiveReservePct),
+            ) /
+              100)
           let runningSoc = batteryUnits > 0 ? Math.max(minSocKwh, totalCapKwh * 0.85) : 0
           const maxCyclePasses = batteryUnits > 0 ? 3 : 1
           let dayOutputs: DaySimOutput[] = []

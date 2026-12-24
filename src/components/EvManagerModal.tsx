@@ -1,5 +1,6 @@
 import { AlertTriangle, Car, Plus, RotateCcw, Trash2, X, Zap } from 'lucide-react'
 import React, { useEffect, useMemo, useState } from 'react'
+import { MAX_EV_VEHICLES } from '../config/constants'
 import {
   computeEvEnergySummary,
   createDefaultEvVehicle,
@@ -26,7 +27,7 @@ interface EvManagerModalProps {
   onClose: () => void
 }
 
-const MAX_EVS = 6
+const MAX_EVS = MAX_EV_VEHICLES
 
 function formatSessionWindow(startHour: number, durationHours: number): string {
   if (durationHours <= 0.05) return 'No daily charge'

@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
-  version?: string
+const pkgPath = resolve(process.cwd(), 'package.json')
+const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version?: string }
+if (!pkg.version) {
+  throw new Error('package.json must define a non-empty "version" field')
 }
-const appVersion = pkg.version ?? '1.9.0'
+const appVersion = pkg.version
 
 // Normalize optional VITE_BASE_PATH (used automatically by GitHub Pages deploys; defaults to '/')
 const rawBase = (process.env.VITE_BASE_PATH ?? '/').trim().replace(/\/+$/, '')
@@ -25,6 +28,14 @@ export default defineConfig({
     tailwindcss(),
     {
       name: 'inject-site-meta',
+      configureServer(server) {
+        // Restart Vite automatically when package.json changes so __APP_VERSION__ never goes stale
+        server.watcher.on('change', (file) => {
+          if (resolve(file) === pkgPath) {
+            void server.restart()
+          }
+        })
+      },
       transformIndexHtml(html) {
         return html
           .replaceAll('__SITE_URL__', siteUrl)

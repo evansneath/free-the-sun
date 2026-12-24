@@ -1,5 +1,12 @@
 import React from 'react'
-import { APP_VERSION } from '../config/app'
+import {
+  APP_LICENSE_SHORT,
+  APP_VERSION,
+  COPYRIGHT_HOLDER,
+  COPYRIGHT_YEAR,
+  SOURCE_REPO_URL,
+} from '../config/app'
+import { MAX_TAX_CREDIT_PCT } from '../config/constants'
 import {
   computeEvEnergySummary,
   getEffectiveEvVehicles,
@@ -111,7 +118,9 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
     solarFlatRebateUsd,
     batteryFlatRebateUsd,
   })
-  const pctCreditUsd = Math.round(costs.grossUsd * (Math.max(0, Math.min(60, taxCreditPct)) / 100))
+  const pctCreditUsd = Math.round(
+    costs.grossUsd * (Math.max(0, Math.min(MAX_TAX_CREDIT_PCT, taxCreditPct)) / 100),
+  )
   const appliedSolarFlat = activeEval.panelCount > 0 ? Math.max(0, solarFlatRebateUsd) : 0
   const appliedBatteryFlat = activeEval.batteryUnits > 0 ? Math.max(0, batteryFlatRebateUsd) : 0
 
@@ -755,7 +764,7 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
           shading measurements, structural capacity, electrical service limits, and active tariff terms.
         </p>
         <p className="text-[9px] text-[#6E736D]">
-          © 2026 Evan Sneath · Licensed under GNU AGPL-3.0 (https://github.com/evansneath/free-the-sun)
+          © {COPYRIGHT_YEAR} {COPYRIGHT_HOLDER} · Licensed under {APP_LICENSE_SHORT} ({SOURCE_REPO_URL})
         </p>
       </div>
     </div>

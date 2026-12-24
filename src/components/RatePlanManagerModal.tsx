@@ -1,10 +1,12 @@
 import { Download, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react'
 import React, { useEffect, useMemo, useState } from 'react'
+import { DEFAULT_UTILITY_FALLBACK_LOCATION } from '../config/constants'
 import {
   ALL_US_STATE_CODES,
   formatDemandWindowLabel,
   formatMonthsShort,
   formatTimeWindowsShort,
+  SEASON_MONTHS,
   US_STATE_NAMES,
 } from '../data/utilities/planBuilders'
 import {
@@ -25,20 +27,26 @@ interface RatePlanManagerModalProps {
 
 const SEASON_MONTH_PRESETS: Array<{ key: string; label: string; months?: number[] }> = [
   { key: 'all', label: 'All year', months: undefined },
-  { key: '5,6,7,8', label: 'Jun–Sep', months: [5, 6, 7, 8] },
-  { key: '0,1,2,3,4,9,10,11', label: 'Oct–May', months: [0, 1, 2, 3, 4, 9, 10, 11] },
-  { key: '4,5,6,7,8,9', label: 'May–Oct', months: [4, 5, 6, 7, 8, 9] },
-  { key: '0,1,2,3,10,11', label: 'Nov–Apr', months: [0, 1, 2, 3, 10, 11] },
-  { key: '5,6,7,8,9', label: 'Jun–Oct', months: [5, 6, 7, 8, 9] },
-  { key: '0,1,2,3,4,10,11', label: 'Nov–May', months: [0, 1, 2, 3, 4, 10, 11] },
-  { key: '3,4,5,6,7,8', label: 'Apr–Sep', months: [3, 4, 5, 6, 7, 8] },
-  { key: '0,1,2,9,10,11', label: 'Oct–Mar', months: [0, 1, 2, 9, 10, 11] },
-  { key: '3,4,5,6,7,8,9', label: 'Apr–Oct', months: [3, 4, 5, 6, 7, 8, 9] },
-  { key: '0,1,2,10,11', label: 'Nov–Mar', months: [0, 1, 2, 10, 11] },
-  { key: '5,6,7', label: 'Jun–Aug', months: [5, 6, 7] },
-  { key: '0,1,2,3,4,8,9,10,11', label: 'Sep–May', months: [0, 1, 2, 3, 4, 8, 9, 10, 11] },
-  { key: '0,1,2,11', label: 'Dec–Mar', months: [0, 1, 2, 11] },
-  { key: '3,4,9,10', label: 'Apr–May, Oct–Nov', months: [3, 4, 9, 10] },
+  ...[
+    SEASON_MONTHS.JUN_SEP,
+    SEASON_MONTHS.OCT_MAY,
+    SEASON_MONTHS.MAY_OCT,
+    SEASON_MONTHS.NOV_APR,
+    SEASON_MONTHS.JUN_OCT,
+    SEASON_MONTHS.NOV_MAY,
+    SEASON_MONTHS.APR_SEP,
+    SEASON_MONTHS.OCT_MAR,
+    SEASON_MONTHS.APR_OCT,
+    SEASON_MONTHS.NOV_MAR,
+    SEASON_MONTHS.JUN_AUG,
+    SEASON_MONTHS.SEP_MAY,
+    SEASON_MONTHS.DEC_MAR,
+    SEASON_MONTHS.SHOULDER_APR_MAY_OCT_NOV,
+  ].map((months) => ({
+    key: [...months].sort((a, b) => a - b).join(','),
+    label: formatMonthsShort(months),
+    months,
+  })),
 ]
 
 function normalizeMonthsKey(months?: number[]): string {
@@ -121,7 +129,7 @@ export const RatePlanManagerModal: React.FC<RatePlanManagerModalProps> = ({
       shortName: 'New Utility',
       region: 'Custom Service Territory',
       state: initialState,
-      defaultLocation: { lat: 39.7392, lng: -104.9903 },
+      defaultLocation: { ...DEFAULT_UTILITY_FALLBACK_LOCATION },
       defaultElevationM: 500,
       ratePlans: [createBlankRatePlan('Schedule R-1')],
     }

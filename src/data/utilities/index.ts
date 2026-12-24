@@ -1,7 +1,8 @@
+import { DEFAULT_UTILITY_FALLBACK_LOCATION } from '../../config/constants'
 import type { UtilityProvider } from '../../types/models'
 import { MIDWEST_UTILITY_PROVIDERS } from './midwest'
 import { NORTHEAST_UTILITY_PROVIDERS } from './northeast'
-import { makeStandardPlan, makeTouPlan } from './planBuilders'
+import { DAY_GROUPS, makeStandardPlan, makeTouPlan } from './planBuilders'
 import { SOUTH_UTILITY_PROVIDERS } from './south'
 import { WEST_UTILITY_PROVIDERS } from './west'
 
@@ -15,7 +16,7 @@ export const CUSTOM_GENERIC_PROVIDER: UtilityProvider = {
   shortName: 'Custom Utility',
   region: 'United States & Worldwide — Edit rates to match your bill',
   state: 'ANY',
-  defaultLocation: { lat: 39.7392, lng: -104.9903 },
+  defaultLocation: { ...DEFAULT_UTILITY_FALLBACK_LOCATION },
   defaultElevationM: 500,
   ratePlans: [
     makeStandardPlan({
@@ -33,7 +34,7 @@ export const CUSTOM_GENERIC_PROVIDER: UtilityProvider = {
       base: 18.0,
       onPeak: 0.3,
       offPeak: 0.11,
-      peakDays: [1, 2, 3, 4, 5],
+      peakDays: DAY_GROUPS.WEEKDAYS,
       peakWindows: [{ startHour: 16, endHour: 21 }],
       separateBanks: true,
       buyback: 0.04,

@@ -1,3 +1,4 @@
+import { ANALYSIS_HORIZON_YEARS, MAX_TAX_CREDIT_PCT } from '../config/constants'
 import { MONTH_NAMES } from '../data/climate'
 import { formatDemandRateSummary, formatDemandWindowLabel } from '../data/utilities/planBuilders'
 import { resolveBatteryBackupReserve } from './loadProfile'
@@ -257,7 +258,7 @@ export function estimateSystemCosts(params: {
       : 0
 
   const grossUsd = Math.round(solarCost + batteryCost)
-  const pctMultiplier = 1 - Math.max(0, Math.min(60, taxCreditPct)) / 100
+  const pctMultiplier = 1 - Math.max(0, Math.min(MAX_TAX_CREDIT_PCT, taxCreditPct)) / 100
   const applicableFlatRebateUsd =
     (panelCount > 0 ? Math.max(0, solarFlatRebateUsd) : 0) +
     (batteryUnits > 0 ? Math.max(0, batteryFlatRebateUsd) : 0)
@@ -776,7 +777,7 @@ export function buildCashVsLoanFinancialAnalysis(params: {
       keptIncentivesByYear[1]
     let loanBreakevenYears: number | null = downPaymentUsd <= 0 && yr1LoanNet >= 0 ? 0 : null
 
-    for (let yr = 1; yr <= 25; yr++) {
+    for (let yr = 1; yr <= ANALYSIS_HORIZON_YEARS; yr++) {
       const basePt = cashSummary.points[yr]
       const opCf =
         basePt.annualSavingsUsd -
@@ -785,7 +786,10 @@ export function buildCashVsLoanFinancialAnalysis(params: {
         keptIncentivesByYear[yr]
       // For 26–30 yr loans, account for remaining unpaid principal liability at the end of Year 25
       // so 25-yr net profit, NPV, and wealth comparisons never treat unpaid principal as free savings.
-      const horizonCf = yr === 25 && remainingBalanceAtYr25 > 0 ? opCf - remainingBalanceAtYr25 : opCf
+      const horizonCf =
+        yr === ANALYSIS_HORIZON_YEARS && remainingBalanceAtYr25 > 0
+          ? opCf - remainingBalanceAtYr25
+          : opCf
       const prevOp = runLoanOperational
       runLoanOperational += opCf
       runLoan += horizonCf
@@ -862,7 +866,9 @@ export function buildCashVsLoanFinancialAnalysis(params: {
 
   // Apples-to-apples 25-year wealth & retained-cash investment interest simulation
   const startingCapital = Math.max(netUpfrontCostUsd, downPaymentUsd)
-  const investBaseline25YrUsd = Math.round(startingCapital * Math.pow(1 + r, 25))
+  const investBaseline25YrUsd = Math.round(
+    startingCapital * Math.pow(1 + r, ANALYSIS_HORIZON_YEARS),
+  )
   let cashPortfolio = startingCapital - netUpfrontCostUsd
   let loanPortfolio = startingCapital - downPaymentUsd
   const retainedCashDay0Usd = Math.max(0, netUpfrontCostUsd - downPaymentUsd)
@@ -870,14 +876,14 @@ export function buildCashVsLoanFinancialAnalysis(params: {
   let retainedCashInterestEarned = 0
   const wealthDeltaByYear: number[] = [Math.round(loanPortfolio - cashPortfolio)]
 
-  for (let yr = 1; yr <= 25; yr++) {
+  for (let yr = 1; yr <= ANALYSIS_HORIZON_YEARS; yr++) {
     cashPortfolio = cashPortfolio * (1 + r) + p50.cashFlows[yr]
     loanPortfolio = loanPortfolio * (1 + r) + p50.loanFlows[yr]
 
     if (diffRetainedAccount > 0) {
       retainedCashInterestEarned += diffRetainedAccount * r
     }
-    const yr25Payoff = yr === 25 ? remainingBalanceAtYr25 : 0
+    const yr25Payoff = yr === ANALYSIS_HORIZON_YEARS ? remainingBalanceAtYr25 : 0
     diffRetainedAccount =
       diffRetainedAccount * (1 + r) - annualLoanPayments[yr] - yr25Payoff + keptIncentivesByYear[yr]
     wealthDeltaByYear.push(Math.round(loanPortfolio - cashPortfolio))

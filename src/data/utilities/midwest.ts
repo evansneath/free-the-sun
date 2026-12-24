@@ -1,19 +1,17 @@
 import type { UtilityProvider } from '../../types/models'
 import {
+  DAY_GROUPS,
   makeMultiPeriodPlan,
   makeSeasonalStandardPlan,
   makeSeasonalTouPlan,
   makeStandardPlan,
   makeTouPlan,
+  RATE_TIER_COLORS,
+  SEASON_MONTHS,
 } from './planBuilders'
 
-const WEEKDAYS = [1, 2, 3, 4, 5]
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
-const JUN_SEP = [5, 6, 7, 8]
-const OCT_MAY = [0, 1, 2, 3, 4, 9, 10, 11]
-const JUN_OCT = [5, 6, 7, 8, 9]
-const MAY_SEP = [4, 5, 6, 7, 8]
-const OCT_APR = [0, 1, 2, 3, 9, 10, 11]
+const { WEEKDAYS, ALL_DAYS } = DAY_GROUPS
+const { JUN_SEP, OCT_MAY, JUN_OCT, MAY_SEP, OCT_APR } = SEASON_MONTHS
 
 /**
  * Midwestern US Electric Utility Providers (12 states: IA, IL, IN, KS, MI, MN, MO, ND, NE, OH, SD, WI).
@@ -139,7 +137,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.145,
             months: JUN_SEP,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 13, endHour: 19 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'comed-tou-sum-day',
@@ -152,7 +150,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: ALL_DAYS, startHour: 6, endHour: 13 },
               { daysOfWeek: ALL_DAYS, startHour: 19, endHour: 21 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'comed-tou-sum-night',
@@ -161,7 +159,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.125,
             exportRatePerKwh: 0.068,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'comed-tou-win-peak',
@@ -171,7 +169,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.118,
             months: OCT_MAY,
             windows: [{ daysOfWeek: ALL_DAYS, startHour: 13, endHour: 19 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'comed-tou-win-day',
@@ -184,7 +182,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: ALL_DAYS, startHour: 6, endHour: 13 },
               { daysOfWeek: ALL_DAYS, startHour: 19, endHour: 21 },
             ],
-            color: '#b45309',
+            color: RATE_TIER_COLORS.midPeakWinter,
           },
           {
             id: 'comed-tou-win-night',
@@ -193,7 +191,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.118,
             exportRatePerKwh: 0.065,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -1043,7 +1041,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.2991,
             months: MAY_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 13, endHour: 20 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'alliant-wi-sum-reg',
@@ -1055,7 +1053,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 8, endHour: 13 },
               { daysOfWeek: WEEKDAYS, startHour: 20, endHour: 22 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'alliant-wi-sum-low',
@@ -1063,7 +1061,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.0951,
             months: MAY_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'alliant-wi-win-high',
@@ -1072,7 +1070,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.25,
             months: OCT_APR,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'alliant-wi-win-reg',
@@ -1084,7 +1082,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 8, endHour: 16 },
               { daysOfWeek: WEEKDAYS, startHour: 21, endHour: 22 },
             ],
-            color: '#b45309',
+            color: RATE_TIER_COLORS.midPeakWinter,
           },
           {
             id: 'alliant-wi-win-low',
@@ -1092,7 +1090,7 @@ export const MIDWEST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.0951,
             months: OCT_APR,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'dollar-bank',

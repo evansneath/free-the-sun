@@ -1,20 +1,24 @@
 import type { UtilityProvider } from '../../types/models'
 import {
+  DAY_GROUPS,
   makeMultiPeriodPlan,
   makeSeasonalStandardPlan,
   makeSeasonalTouPlan,
   makeStandardPlan,
   makeTouPlan,
+  RATE_TIER_COLORS,
+  SEASON_MONTHS,
 } from './planBuilders'
 
-const WEEKDAYS = [1, 2, 3, 4, 5]
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
-const JUN_SEP = [5, 6, 7, 8]
-const DEC_MAR = [0, 1, 2, 11]
-const TVA_TRANSITION = [3, 4, 9, 10] // Apr, May, Oct, Nov
-const MAY_OCT = [4, 5, 6, 7, 8, 9]
-const APR_OCT = [3, 4, 5, 6, 7, 8, 9]
-const MAR_NOV = [2, 3, 4, 5, 6, 7, 8, 9, 10]
+const { WEEKDAYS, ALL_DAYS } = DAY_GROUPS
+const {
+  JUN_SEP,
+  DEC_MAR,
+  SHOULDER_APR_MAY_OCT_NOV: TVA_TRANSITION,
+  MAY_OCT,
+  APR_OCT,
+  MAR_NOV,
+} = SEASON_MONTHS
 
 /**
  * Southern US Electric Utility Providers (17 jurisdictions: AL, AR, DC, DE, FL, GA, KY, LA, MD, MS, NC, OK, SC, TN, TX, VA, WV).
@@ -97,7 +101,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.131,
             months: JUN_SEP,
-            color: '#b45309',
+            color: RATE_TIER_COLORS.flatSummer,
           },
           {
             id: 'hsv-rs-win',
@@ -105,7 +109,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.125,
             months: DEC_MAR,
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
           {
             id: 'hsv-rs-trans',
@@ -113,7 +117,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.12,
             months: TVA_TRANSITION,
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -820,7 +824,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
               { upToKwh: null, ratePerKwh: 0.174, label: 'Tier 3 (>1,000 kWh)' },
             ],
             months: JUN_SEP,
-            color: '#b45309',
+            color: RATE_TIER_COLORS.flatSummer,
           },
           {
             id: 'mspower-shoulder',
@@ -832,7 +836,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
               { upToKwh: null, ratePerKwh: 0.149, label: 'Tier 2 (>650 kWh)' },
             ],
             months: TVA_TRANSITION,
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
           {
             id: 'mspower-win',
@@ -844,7 +848,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
               { upToKwh: null, ratePerKwh: 0.152, label: 'Tier 2 (>650 kWh)' },
             ],
             months: DEC_MAR,
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -1148,7 +1152,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.142,
             months: JUN_SEP,
-            color: '#b45309',
+            color: RATE_TIER_COLORS.flatSummer,
           },
           {
             id: 'nes-rs-win',
@@ -1156,7 +1160,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.138,
             months: DEC_MAR,
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
           {
             id: 'nes-rs-trans',
@@ -1164,7 +1168,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.132,
             months: TVA_TRANSITION,
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -1198,7 +1202,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.138,
             months: JUN_SEP,
-            color: '#b45309',
+            color: RATE_TIER_COLORS.flatSummer,
           },
           {
             id: 'mlgw-rs-win',
@@ -1206,7 +1210,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.132,
             months: DEC_MAR,
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
           {
             id: 'mlgw-rs-trans',
@@ -1214,7 +1218,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.126,
             months: TVA_TRANSITION,
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -1238,7 +1242,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.028,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 13, endHour: 19 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'mlgw-tou-sum-off',
@@ -1247,7 +1251,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.081,
             exportRatePerKwh: 0.028,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'mlgw-tou-win-peak',
@@ -1257,7 +1261,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             exportRatePerKwh: 0.028,
             months: DEC_MAR,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 5, endHour: 10 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'mlgw-tou-win-off',
@@ -1266,7 +1270,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.081,
             exportRatePerKwh: 0.028,
             months: DEC_MAR,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
           {
             id: 'mlgw-tou-trans',
@@ -1275,7 +1279,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.081,
             exportRatePerKwh: 0.028,
             months: TVA_TRANSITION,
-            color: '#0f766e',
+            color: RATE_TIER_COLORS.superOffPeak,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',
@@ -1309,7 +1313,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.134,
             months: JUN_SEP,
-            color: '#b45309',
+            color: RATE_TIER_COLORS.flatSummer,
           },
           {
             id: 'kub-rs-win',
@@ -1317,7 +1321,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.126,
             months: DEC_MAR,
-            color: '#334155',
+            color: RATE_TIER_COLORS.flat,
           },
           {
             id: 'kub-rs-trans',
@@ -1325,7 +1329,7 @@ export const SOUTH_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'flat',
             energyRatePerKwh: 0.121,
             months: TVA_TRANSITION,
-            color: '#475569',
+            color: RATE_TIER_COLORS.flatSecondary,
           },
         ],
         netMeteringMode: 'avoided-cost-instant',

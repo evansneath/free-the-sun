@@ -1,3 +1,13 @@
+import {
+  DAYS_PER_YEAR,
+  DEFAULT_BATTERY_BACKUP_HOURS,
+  DEFAULT_BATTERY_BACKUP_KWH,
+  DEFAULT_BATTERY_RESERVE_PCT,
+  EV_DEFAULTS,
+  HOURS_PER_DAY,
+  MAX_USER_RESERVE_PCT,
+  MONTHS_PER_YEAR,
+} from '../config/constants'
 import { DAYS_IN_MONTH } from '../data/climate'
 import type {
   BatteryBackupBufferMode,
@@ -94,11 +104,11 @@ export function createDefaultEvVehicle(
     name: `EV ${index} (${preset.label})`,
     vehicleClass,
     commuteMilesPerDay: preset.defaultCommuteMiles,
-    commuteDaysPerWeek: 5,
+    commuteDaysPerWeek: EV_DEFAULTS.commuteDaysPerWeek,
     extraMilesPerWeek: preset.defaultExtraMilesPerWeek,
     efficiencyMiPerKwh: preset.efficiencyMiPerKwh,
-    homeChargingSharePct: 90,
-    chargingOverheadPct: 12,
+    homeChargingSharePct: EV_DEFAULTS.homeChargingSharePct,
+    chargingOverheadPct: EV_DEFAULTS.chargingOverheadPct,
     chargerPowerKw: preset.defaultChargerKw,
     schedule: effectiveSchedule,
     startHour: getDefaultEvStartHour(effectiveSchedule),
@@ -295,9 +305,9 @@ export const DEFAULT_HOUSEHOLD_PROFILE: HouseholdProfile = {
   shiftsFlexibleAppliances: false,
   wantsBatteryBackup: false,
   batteryBackupMode: 'hours',
-  batteryBackupHours: 8,
-  batteryBackupKwh: 5,
-  batteryReservePct: 20,
+  batteryBackupHours: DEFAULT_BATTERY_BACKUP_HOURS,
+  batteryBackupKwh: DEFAULT_BATTERY_BACKUP_KWH,
+  batteryReservePct: DEFAULT_BATTERY_RESERVE_PCT,
 }
 
 /**
@@ -311,10 +321,10 @@ export function estimateEssentialBackupLoadKw(
   monthlyUsageKwh?: number[],
 ): number {
   const annualKwh =
-    monthlyUsageKwh && monthlyUsageKwh.length === 12
+    monthlyUsageKwh && monthlyUsageKwh.length === MONTHS_PER_YEAR
       ? monthlyUsageKwh.reduce((s, v) => s + Math.max(0, v), 0)
       : Math.max(3650, (profile.homeSizeSqFt / 2000) * 9500)
-  const avgDailyKwh = Math.max(2, annualKwh / 365)
+  const avgDailyKwh = Math.max(2, annualKwh / DAYS_PER_YEAR)
 
   // Subtract discretionary loads typically shed during a grid outage
   const evVehicles = getEffectiveEvVehicles(profile)
@@ -335,13 +345,13 @@ export function estimateEssentialBackupLoadKw(
   )
 
   // Essential circuits (fridge/freezer, lights, Wi-Fi/electronics, furnace blower, light water/HVAC)
-  let essentialKw = (nonDiscretionaryDailyKwh * 0.55) / 24
+  let essentialKw = (nonDiscretionaryDailyKwh * 0.55) / HOURS_PER_DAY
   if (profile.hasWellPump) essentialKw += 0.08
   if (profile.heating === 'electric-heat-pump' || profile.heating === 'electric-resistance') {
     essentialKw += 0.15
   }
 
-  const maxSensibleKw = Math.max(0.3, avgDailyKwh / 24)
+  const maxSensibleKw = Math.max(0.3, avgDailyKwh / HOURS_PER_DAY)
   const clamped = Math.max(0.25, Math.min(maxSensibleKw, essentialKw))
   return Math.round(clamped * 100) / 100
 }
@@ -409,11 +419,14 @@ export function resolveBatteryBackupReserve(params: {
     targetReserveKwh = Math.max(0, householdProfile.batteryBackupHours) * essentialLoadKw
   } else {
     // Legacy compatibility: profiles/tests that only set wantsBatteryBackup + batteryReservePct
-    const legacyPct = Math.max(0, Math.min(80, householdProfile.batteryReservePct ?? 20))
+    const legacyPct = Math.max(
+      0,
+      Math.min(MAX_USER_RESERVE_PCT, householdProfile.batteryReservePct ?? DEFAULT_BATTERY_RESERVE_PCT),
+    )
     targetReserveKwh = (capKwh * legacyPct) / 100
   }
 
-  const maxAllowedReserveKwh = capKwh * 0.8
+  const maxAllowedReserveKwh = capKwh * (MAX_USER_RESERVE_PCT / 100)
   const exceedsBatteryCapacity = capKwh > 0 ? targetReserveKwh > maxAllowedReserveKwh + 0.05 : targetReserveKwh > 0
   const effectiveReserveKwh =
     capKwh > 0 ? Math.min(targetReserveKwh, maxAllowedReserveKwh) : 0

@@ -301,7 +301,62 @@ export interface MultiPeriodPlanOptions {
   netMeteringDescription?: string
 }
 
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+export const DEFAULT_TARIFF_EFFECTIVE_DATE = '2026-01-01'
+
+/** Canonical day-of-week sets (0 = Sun .. 6 = Sat) shared across all regional utility catalogs */
+export const DAY_GROUPS = {
+  WEEKDAYS: [1, 2, 3, 4, 5] as number[],
+  WEEKENDS: [0, 6] as number[],
+  MON_SAT: [1, 2, 3, 4, 5, 6] as number[],
+  ALL_DAYS: [0, 1, 2, 3, 4, 5, 6] as number[],
+}
+
+/** Canonical month index sets (0 = Jan .. 11 = Dec) shared across all regional utility catalogs */
+export const SEASON_MONTHS = {
+  JUN_SEP: [5, 6, 7, 8] as number[],
+  OCT_MAY: [0, 1, 2, 3, 4, 9, 10, 11] as number[],
+  MAY_OCT: [4, 5, 6, 7, 8, 9] as number[],
+  NOV_APR: [0, 1, 2, 3, 10, 11] as number[],
+  JUN_OCT: [5, 6, 7, 8, 9] as number[],
+  NOV_MAY: [0, 1, 2, 3, 4, 10, 11] as number[],
+  APR_SEP: [3, 4, 5, 6, 7, 8] as number[],
+  OCT_MAR: [0, 1, 2, 9, 10, 11] as number[],
+  APR_OCT: [3, 4, 5, 6, 7, 8, 9] as number[],
+  NOV_MAR: [0, 1, 2, 10, 11] as number[],
+  JUN_AUG: [5, 6, 7] as number[],
+  SEP_MAY: [0, 1, 2, 3, 4, 8, 9, 10, 11] as number[],
+  MAY_SEP: [4, 5, 6, 7, 8] as number[],
+  OCT_APR: [0, 1, 2, 3, 9, 10, 11] as number[],
+  DEC_MAR: [0, 1, 2, 11] as number[],
+  SHOULDER_APR_MAY_OCT_NOV: [3, 4, 9, 10] as number[],
+  JUL_AUG: [6, 7] as number[],
+  MAY_JUN_SEP_OCT: [4, 5, 8, 9] as number[],
+  JUL_OCT: [6, 7, 8, 9] as number[],
+  NOV_JUN: [0, 1, 2, 3, 4, 5, 10, 11] as number[],
+  MAR_NOV: [2, 3, 4, 5, 6, 7, 8, 9, 10] as number[],
+  FEB_JUL: [1, 2, 3, 4, 5, 6] as number[],
+  JUL_DEC: [6, 7, 8, 9, 10, 11] as number[],
+  JUN_NOV: [5, 6, 7, 8, 9, 10] as number[],
+}
+
+/** Shared rate-period accent colors used across utility tariffs and chart bands */
+export const RATE_TIER_COLORS = {
+  onPeak: '#b91c1c',
+  onPeakHigh: '#991b1b',
+  onPeakWinter: '#dc2626',
+  midPeak: '#d97706',
+  midPeakWinter: '#b45309',
+  offPeak: '#1b5e3a',
+  offPeakWinter: '#15803d',
+  offPeakDeep: '#166534',
+  superOffPeak: '#0f766e',
+  flat: '#334155',
+  flatSummer: '#b45309',
+  flatSecondary: '#475569',
+  offGrid: '#171917',
+} as const
+
+const ALL_DAYS: number[] = [...DAY_GROUPS.ALL_DAYS]
 const MONTH_SHORT_NAMES = [
   'Jan',
   'Feb',
@@ -529,7 +584,7 @@ export function makeStandardPlan(opts: StandardPlanOptions): RatePlan {
       (opts.demandRate
         ? `Flat energy rate ($${baseEnergyRate.toFixed(4)}/kWh) plus $${opts.demandRate.toFixed(2)}/kW monthly peak demand charge.`
         : `Flat energy rate ($${baseEnergyRate.toFixed(4)}/kWh) with monthly fixed service charge.`),
-    effectiveDate: '2026-01-01',
+    effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
     monthlyBaseChargeUsd: opts.base,
     holidayOffPeak: opts.holidayOffPeak,
     isDefault: opts.isDefault ?? true,
@@ -541,7 +596,7 @@ export function makeStandardPlan(opts: StandardPlanOptions): RatePlan {
         energyRatePerKwh: baseEnergyRate,
         exportRatePerKwh: opts.exportRatePerKwh,
         usageTiers: opts.usageTiers,
-        color: '#334155',
+        color: RATE_TIER_COLORS.flat,
       },
     ],
     demandCharge: buildDemandCharge({
@@ -588,7 +643,7 @@ export function makeSeasonalStandardPlan(opts: SeasonalStandardPlanOptions): Rat
     summary:
       opts.summary ??
       `Seasonal flat energy pricing: $${summerBaseRate.toFixed(4)}/kWh summer vs. $${winterBaseRate.toFixed(4)}/kWh winter.`,
-    effectiveDate: '2026-01-01',
+    effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
     monthlyBaseChargeUsd: opts.base,
     holidayOffPeak: opts.holidayOffPeak,
     isDefault: opts.isDefault ?? true,
@@ -601,7 +656,7 @@ export function makeSeasonalStandardPlan(opts: SeasonalStandardPlanOptions): Rat
         exportRatePerKwh: opts.summerExportRate,
         usageTiers: opts.summerUsageTiers,
         months: opts.summerMonths,
-        color: '#b45309',
+        color: RATE_TIER_COLORS.flatSummer,
       },
       {
         id: `${opts.id}-winter`,
@@ -611,7 +666,7 @@ export function makeSeasonalStandardPlan(opts: SeasonalStandardPlanOptions): Rat
         exportRatePerKwh: opts.winterExportRate,
         usageTiers: opts.winterUsageTiers,
         months: winterMonths,
-        color: '#334155',
+        color: RATE_TIER_COLORS.flat,
       },
     ],
     demandCharge: buildDemandCharge({
@@ -651,7 +706,7 @@ export function makeTouPlan(opts: TouPlanOptions): RatePlan {
     summary:
       opts.summary ??
       `Time-differentiated energy pricing: $${opts.onPeak.toFixed(4)}/kWh On-Peak vs. $${opts.offPeak.toFixed(4)}/kWh Off-Peak.`,
-    effectiveDate: '2026-01-01',
+    effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
     monthlyBaseChargeUsd: opts.base,
     // Only default holidayOffPeak to true when Sunday (0) is already Off-Peak;
     // 7-day/wk peak schedules bill every day on peak windows unless explicitly opted in.
@@ -669,7 +724,7 @@ export function makeTouPlan(opts: TouPlanOptions): RatePlan {
           startHour: w.startHour,
           endHour: w.endHour,
         })),
-        color: '#b91c1c',
+        color: RATE_TIER_COLORS.onPeak,
       },
       {
         id: `${opts.id}-offpeak`,
@@ -677,7 +732,7 @@ export function makeTouPlan(opts: TouPlanOptions): RatePlan {
         tier: 'off-peak',
         energyRatePerKwh: opts.offPeak,
         exportRatePerKwh: opts.offPeakExportRate,
-        color: '#1b5e3a',
+        color: RATE_TIER_COLORS.offPeak,
       },
     ],
     demandCharge: buildDemandCharge({
@@ -754,7 +809,7 @@ export function makeSeasonalTouPlan(opts: SeasonalTouPlanOptions): RatePlan {
         startHour: w.startHour,
         endHour: w.endHour,
       })),
-      color: '#dc2626',
+      color: RATE_TIER_COLORS.onPeakWinter,
     })
   }
 
@@ -767,7 +822,7 @@ export function makeSeasonalTouPlan(opts: SeasonalTouPlanOptions): RatePlan {
     energyRatePerKwh: opts.winterOffPeak,
     exportRatePerKwh: opts.winterOffPeakExportRate,
     months: winterMonths,
-    color: '#15803d',
+    color: RATE_TIER_COLORS.offPeakWinter,
   })
 
   return {
@@ -777,7 +832,7 @@ export function makeSeasonalTouPlan(opts: SeasonalTouPlanOptions): RatePlan {
     summary:
       opts.summary ??
       `Seasonal TOU: Summer $${opts.summerOnPeak.toFixed(3)} On-Peak / $${opts.summerOffPeak.toFixed(3)} Off-Peak; Winter $${opts.winterOnPeak.toFixed(3)} / $${opts.winterOffPeak.toFixed(3)}/kWh.`,
-    effectiveDate: '2026-01-01',
+    effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
     monthlyBaseChargeUsd: opts.base,
     holidayOffPeak:
       opts.holidayOffPeak ??
@@ -828,7 +883,7 @@ export function makeMultiPeriodPlan(opts: MultiPeriodPlanOptions): RatePlan {
     code: opts.code,
     name: opts.name,
     summary: opts.summary,
-    effectiveDate: '2026-01-01',
+    effectiveDate: DEFAULT_TARIFF_EFFECTIVE_DATE,
     monthlyBaseChargeUsd: opts.base,
     holidayOffPeak: opts.holidayOffPeak,
     isDefault: opts.isDefault,

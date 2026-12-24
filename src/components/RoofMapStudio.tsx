@@ -17,6 +17,8 @@ import {
   X,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { STORAGE_KEYS } from '../config/app'
+import { METERS_PER_MILE, ROOF_PLANE_COLORS } from '../config/constants'
 import { ROOF_PITCH_PRESETS } from '../data/equipment'
 import { getPolygonCentroid, inferAzimuthFromPolygon, metersToLatLng } from '../engine/geometry'
 import { azimuthToCardinal } from '../engine/solar'
@@ -32,8 +34,8 @@ import {
   type GeocodeResult,
 } from '../utils/geocoding'
 
-const PLANE_COLORS = ['#C45514', '#1D5B79', '#1B5E3A', '#7C3AED', '#B45309', '#0F766E']
-const GMAPS_STORAGE_KEY = 'free-the-sun:google-maps-api-key'
+const PLANE_COLORS = ROOF_PLANE_COLORS
+const GMAPS_STORAGE_KEY = STORAGE_KEYS.googleMapsApiKey
 
 interface RoofMapStudioProps {
   center: LatLng
@@ -1220,8 +1222,8 @@ export const RoofMapStudio: React.FC<RoofMapStudioProps> = ({
                 <p className="text-xs text-[#5A5F5A] mt-1 leading-relaxed">
                   This roof plane is{' '}
                   <strong className="text-[#171917] font-mono-num">
-                    {pendingDistantPlane.distanceMeters >= 1609
-                      ? `${(pendingDistantPlane.distanceMeters / 1609.34).toFixed(1)} miles (${(pendingDistantPlane.distanceMeters / 1000).toFixed(1)} km)`
+                    {pendingDistantPlane.distanceMeters >= Math.floor(METERS_PER_MILE)
+                      ? `${(pendingDistantPlane.distanceMeters / METERS_PER_MILE).toFixed(1)} miles (${(pendingDistantPlane.distanceMeters / 1000).toFixed(1)} km)`
                       : `${Math.round(pendingDistantPlane.distanceMeters)} m`}
                   </strong>{' '}
                   from your currently pinned site location. Moving the site location here will

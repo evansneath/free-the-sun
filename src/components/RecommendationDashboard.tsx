@@ -16,6 +16,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { ANALYSIS_HORIZON_YEARS, MAX_TAX_CREDIT_PCT } from '../config/constants'
 import { MONTH_NAMES } from '../data/climate'
 import {
   buildCashVsLoanFinancialAnalysis,
@@ -528,7 +529,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
       solarFlatRebateUsd,
       batteryFlatRebateUsd,
     })
-    const pctCreditUsd = Math.round(grossUsd * (Math.max(0, Math.min(60, taxCreditPct)) / 100))
+    const pctCreditUsd = Math.round(
+      grossUsd * (Math.max(0, Math.min(MAX_TAX_CREDIT_PCT, taxCreditPct)) / 100),
+    )
     const appliedSolarFlatUsd = activeEval.panelCount > 0 ? Math.max(0, solarFlatRebateUsd) : 0
     const appliedBatteryFlatUsd = activeEval.batteryUnits > 0 ? Math.max(0, batteryFlatRebateUsd) : 0
     const totalIncentivesUsd = Math.max(0, grossUsd - netUsd)
@@ -2035,9 +2038,9 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                   ? financialAnalysis.loan.breakevenYears
                   : activeCashflow.breakevenYears
                 return brk !== null
-                  ? brk <= 25
+                  ? brk <= ANALYSIS_HORIZON_YEARS
                     ? `Crosses $0 breakeven at ~${brk} years`
-                    : `Breaks even at ~${brk} years (beyond 25-yr chart window)`
+                    : `Breaks even at ~${brk} years (beyond ${ANALYSIS_HORIZON_YEARS}-yr chart window)`
                   : 'Does not reach $0 breakeven with current savings'
               })()}
             </span>
@@ -2115,7 +2118,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                   const brk = activeIsLoan
                     ? financialAnalysis.loan.breakevenYears
                     : activeCashflow.breakevenYears
-                  return brk !== null && brk > 0 && brk <= 25 ? (
+                  return brk !== null && brk > 0 && brk <= ANALYSIS_HORIZON_YEARS ? (
                     <ReferenceLine
                       x={Math.round(brk)}
                       stroke={activeIsLoan ? '#1D5B79' : '#1B5E3A'}

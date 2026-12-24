@@ -27,7 +27,26 @@ import { RoofMapStudio } from './components/RoofMapStudio'
 import { StepFooterNav } from './components/StepFooterNav'
 import { SunPathVisualizer } from './components/SunPathVisualizer'
 import { UtilitySection } from './components/UtilitySection'
-import { APP_VERSION, SOURCE_REPO_URL, TIP_JAR_URL } from './config/app'
+import {
+  APP_LICENSE_SHORT,
+  APP_VERSION,
+  COPYRIGHT_HOLDER,
+  COPYRIGHT_YEAR,
+  SOURCE_REPO_URL,
+  TIP_JAR_URL,
+} from './config/app'
+import {
+  DEFAULT_ROOF_SETBACK_M,
+  DEFAULT_ROOF_TILT_DEG,
+  DEFAULT_SAMPLE_ADDRESS_LABEL,
+  DEFAULT_SAMPLE_SITE_LOCATION,
+  DEFAULT_SITE_ELEVATION_M,
+  DEFAULT_TAX_CREDIT_PCT,
+  DEFAULT_UTILITY_ESCALATION_PCT,
+  DEG_TO_RAD,
+  METERS_PER_DEG_LAT,
+  ROOF_PLANE_COLORS,
+} from './config/constants'
 import { fetchMonthlyClimateForLocation, GENERAL_CLIMATE_DEFAULTS } from './data/climate'
 import { BATTERY_CATALOG, SOLAR_PANEL_PRESETS } from './data/equipment'
 import {
@@ -81,14 +100,14 @@ const STEPS = [
 ] as const
 
 // Default residential sample site for first-time exploration before user searches their own address
-const INITIAL_CENTER: LatLng = { lat: 39.6878, lng: -104.9762 }
-const INITIAL_ADDRESS_LABEL = 'Sample Residential Site (Denver, CO)'
-const INITIAL_ELEVATION_M = 1609
+const INITIAL_CENTER: LatLng = DEFAULT_SAMPLE_SITE_LOCATION
+const INITIAL_ADDRESS_LABEL = DEFAULT_SAMPLE_ADDRESS_LABEL
+const INITIAL_ELEVATION_M = DEFAULT_SITE_ELEVATION_M
 
 function createSampleRoofAt(center: LatLng): RoofPlane[] {
-  const cosLat = Math.cos((center.lat * Math.PI) / 180)
-  const mLat = 1 / 111320
-  const mLng = 1 / (111320 * cosLat)
+  const cosLat = Math.cos(center.lat * DEG_TO_RAD)
+  const mLat = 1 / METERS_PER_DEG_LAT
+  const mLng = 1 / (METERS_PER_DEG_LAT * cosLat)
 
   // Realistic single-family L-shaped residential roof (Main South Gable + Joined West Wing)
   return [
@@ -101,11 +120,11 @@ function createSampleRoofAt(center: LatLng): RoofPlane[] {
         { lat: center.lat + 2.6 * mLat, lng: center.lng + 5.8 * mLng },
         { lat: center.lat + 2.6 * mLat, lng: center.lng - 5.8 * mLng },
       ],
-      tiltDeg: 26.6,
+      tiltDeg: DEFAULT_ROOF_TILT_DEG,
       azimuthDeg: 180,
-      setbackM: 0.45,
+      setbackM: DEFAULT_ROOF_SETBACK_M,
       shade: { overallPct: 5, morningEastPct: 5, middaySouthPct: 0, afternoonWestPct: 10 },
-      color: '#C45514',
+      color: ROOF_PLANE_COLORS[0],
       enabled: true,
     },
     {
@@ -119,9 +138,9 @@ function createSampleRoofAt(center: LatLng): RoofPlane[] {
       ],
       tiltDeg: 22.0,
       azimuthDeg: 270,
-      setbackM: 0.45,
+      setbackM: DEFAULT_ROOF_SETBACK_M,
       shade: { overallPct: 5, morningEastPct: 0, middaySouthPct: 0, afternoonWestPct: 15 },
-      color: '#1D5B79',
+      color: ROOF_PLANE_COLORS[1],
       enabled: true,
     },
   ]
@@ -264,7 +283,9 @@ export const App: React.FC = () => {
     ...BATTERY_CATALOG[0],
     ...(saved?.batterySpec ?? {}),
   }))
-  const [taxCreditPct, setTaxCreditPct] = useState<number>(() => saved?.taxCreditPct ?? 0)
+  const [taxCreditPct, setTaxCreditPct] = useState<number>(
+    () => saved?.taxCreditPct ?? DEFAULT_TAX_CREDIT_PCT,
+  )
   const [solarFlatRebateUsd, setSolarFlatRebateUsd] = useState<number>(
     () => saved?.solarFlatRebateUsd ?? 0,
   )
@@ -275,7 +296,7 @@ export const App: React.FC = () => {
     () => saved?.annualBatteryVppCreditUsd ?? 0,
   )
   const [utilityEscalationPct, setUtilityEscalationPct] = useState<number>(
-    () => saved?.utilityEscalationPct ?? 2.5,
+    () => saved?.utilityEscalationPct ?? DEFAULT_UTILITY_ESCALATION_PCT,
   )
   const [financingOptions, setFinancingOptions] = useState<FinancingOptions>(() => ({
     ...DEFAULT_FINANCING_OPTIONS,
@@ -766,11 +787,11 @@ export const App: React.FC = () => {
     setCustomClimate(null)
     setPanelSpec({ ...SOLAR_PANEL_PRESETS[0] })
     setBatterySpec({ ...BATTERY_CATALOG[0] })
-    setTaxCreditPct(0)
+    setTaxCreditPct(DEFAULT_TAX_CREDIT_PCT)
     setSolarFlatRebateUsd(0)
     setBatteryFlatRebateUsd(0)
     setAnnualBatteryVppCreditUsd(0)
-    setUtilityEscalationPct(2.5)
+    setUtilityEscalationPct(DEFAULT_UTILITY_ESCALATION_PCT)
     setFinancingOptions({ ...DEFAULT_FINANCING_OPTIONS })
     setOverridePanelCount(null)
     setOverrideBatteryUnits(null)
@@ -1530,14 +1551,14 @@ export const App: React.FC = () => {
               with a licensed solar installer and your utility.
             </p>
             <p className="text-[11px] text-[#6E736D]">
-              © 2026 Evan Sneath · Licensed under{' '}
+              © {COPYRIGHT_YEAR} {COPYRIGHT_HOLDER} · Licensed under{' '}
               <a
                 href="https://www.gnu.org/licenses/agpl-3.0.en.html"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="underline hover:text-[#171917]"
               >
-                GNU AGPL-3.0
+                {APP_LICENSE_SHORT}
               </a>{' '}
               (with Section 7 attribution notice; provided &ldquo;as is&rdquo; with no warranty).
               {SOURCE_REPO_URL && (

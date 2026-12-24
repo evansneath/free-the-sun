@@ -1,5 +1,6 @@
 import { RotateCcw } from 'lucide-react'
 import React from 'react'
+import { MAX_ANNUAL_VPP_CREDIT_USD, MAX_TAX_CREDIT_PCT } from '../config/constants'
 import { BATTERY_CATALOG, SOLAR_PANEL_PRESETS } from '../data/equipment'
 import { OFF_GRID_MAX_BATTERY_UNITS } from '../engine/recommender'
 import type { BatterySpec, GridConnectionMode, SolarPanelSpec } from '../types/models'
@@ -658,7 +659,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
               id="incentive-tax-credit-pct"
               value={taxCreditPct}
               min={0}
-              max={60}
+              max={MAX_TAX_CREDIT_PCT}
               allowDecimal={false}
               roundDecimals={0}
               fallback={0}
@@ -756,7 +757,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
               id="incentive-battery-vpp-annual-usd"
               value={annualBatteryVppCreditUsd}
               min={0}
-              max={50000}
+              max={MAX_ANNUAL_VPP_CREDIT_USD}
               allowDecimal={false}
               roundDecimals={0}
               fallback={0}

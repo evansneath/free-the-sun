@@ -1,19 +1,17 @@
 import type { UtilityProvider } from '../../types/models'
 import {
+  DAY_GROUPS,
   makeMultiPeriodPlan,
   makeSeasonalStandardPlan,
   makeSeasonalTouPlan,
   makeStandardPlan,
   makeTouPlan,
+  RATE_TIER_COLORS,
+  SEASON_MONTHS,
 } from './planBuilders'
 
-const WEEKDAYS = [1, 2, 3, 4, 5]
-const JUN_SEP = [5, 6, 7, 8]
-const OCT_MAY = [0, 1, 2, 3, 4, 9, 10, 11]
-const JUL_DEC = [6, 7, 8, 9, 10, 11]
-const FEB_JUL = [1, 2, 3, 4, 5, 6]
-const APR_SEP = [3, 4, 5, 6, 7, 8]
-const JUN_NOV = [5, 6, 7, 8, 9, 10]
+const { WEEKDAYS } = DAY_GROUPS
+const { JUN_SEP, OCT_MAY, JUL_DEC, FEB_JUL, APR_SEP, JUN_NOV } = SEASON_MONTHS
 
 /**
  * Northeastern US Electric Utility Providers (9 states: CT, MA, ME, NH, NJ, NY, PA, RI, VT).
@@ -337,7 +335,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.599,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 21 }],
-            color: '#b91c1c',
+            color: RATE_TIER_COLORS.onPeak,
           },
           {
             id: 'pseg-tou-sum-mid',
@@ -349,7 +347,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 7, endHour: 16 },
               { daysOfWeek: WEEKDAYS, startHour: 21, endHour: 23 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'pseg-tou-sum-off',
@@ -357,7 +355,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.105,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'pseg-tou-win-peak',
@@ -366,7 +364,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.385,
             months: OCT_MAY,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 16, endHour: 21 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'pseg-tou-win-mid',
@@ -378,7 +376,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 7, endHour: 16 },
               { daysOfWeek: WEEKDAYS, startHour: 21, endHour: 23 },
             ],
-            color: '#b45309',
+            color: RATE_TIER_COLORS.midPeakWinter,
           },
           {
             id: 'pseg-tou-win-off',
@@ -386,7 +384,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.104,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'dollar-bank',
@@ -498,7 +496,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.62,
             months: JUN_SEP,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 14, endHour: 18 }],
-            color: '#991b1b',
+            color: RATE_TIER_COLORS.onPeakHigh,
           },
           {
             id: 'coned-tou-sum-peak',
@@ -510,7 +508,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
               { daysOfWeek: WEEKDAYS, startHour: 8, endHour: 14 },
               { daysOfWeek: WEEKDAYS, startHour: 18, endHour: 24 },
             ],
-            color: '#d97706',
+            color: RATE_TIER_COLORS.midPeak,
           },
           {
             id: 'coned-tou-sum-off',
@@ -518,7 +516,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.095,
             months: JUN_SEP,
-            color: '#1b5e3a',
+            color: RATE_TIER_COLORS.offPeak,
           },
           {
             id: 'coned-tou-win-peak',
@@ -527,7 +525,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             energyRatePerKwh: 0.315,
             months: OCT_MAY,
             windows: [{ daysOfWeek: WEEKDAYS, startHour: 8, endHour: 24 }],
-            color: '#dc2626',
+            color: RATE_TIER_COLORS.onPeakWinter,
           },
           {
             id: 'coned-tou-win-off',
@@ -535,7 +533,7 @@ export const NORTHEAST_UTILITY_PROVIDERS: UtilityProvider[] = [
             tier: 'off-peak',
             energyRatePerKwh: 0.095,
             months: OCT_MAY,
-            color: '#15803d',
+            color: RATE_TIER_COLORS.offPeakWinter,
           },
         ],
         netMeteringMode: 'dollar-bank',

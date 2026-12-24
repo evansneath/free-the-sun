@@ -1,3 +1,4 @@
+import { DAYS_IN_MONTH } from '../config/constants'
 import {
   cloudCoverToTransmittance,
   computeHourlyPoaIrradiance,
@@ -6,7 +7,7 @@ import {
 } from '../engine/solar'
 import type { MonthlyClimateData, SiteWeatherProfile } from '../types/models'
 
-export { cloudCoverToTransmittance, getUtcOffsetHoursForDayOfYear }
+export { cloudCoverToTransmittance, DAYS_IN_MONTH, getUtcOffsetHoursForDayOfYear }
 
 export const MONTH_NAMES = [
   'Jan',
@@ -22,8 +23,6 @@ export const MONTH_NAMES = [
   'Nov',
   'Dec',
 ]
-
-export const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 /** Starting 0-based day-of-year index (0..364) for each calendar month (non-leap 365-day year) */
 export const MONTH_START_DAY_INDEX = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]

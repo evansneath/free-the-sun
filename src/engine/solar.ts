@@ -1,3 +1,4 @@
+import { DAYS_IN_MONTH, DEG_TO_RAD, RAD_TO_DEG } from '../config/constants'
 import type {
   MonthlyClimateData,
   ShadeProfile,
@@ -5,13 +6,11 @@ import type {
   SolarPanelSpec,
 } from '../types/models'
 
-const DEG2RAD = Math.PI / 180
-const RAD2DEG = 180 / Math.PI
+const DEG2RAD = DEG_TO_RAD
+const RAD2DEG = RAD_TO_DEG
 
 /** Klein's standard representative day-of-year for each calendar month (Jan..Dec) */
 export const REPRESENTATIVE_DAYS_OF_YEAR = [17, 47, 75, 105, 135, 162, 198, 228, 258, 288, 318, 344]
-
-const DAYS_IN_MONTH_LOCAL = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 export interface SolarPosition {
   /** Degrees above horizon (-90 to +90) */
@@ -709,7 +708,7 @@ export function computeMonthlyHourlyPanelOutputKw(params: {
 
     let dayCursor = 0
     for (let m = 0; m < 12; m++) {
-      const days = DAYS_IN_MONTH_LOCAL[m]
+      const days = DAYS_IN_MONTH[m]
       const irrScale = monthIrrScale[m]
       for (let d = 0; d < days; d++) {
         const dayOfYear = dayCursor + 1
@@ -815,7 +814,7 @@ export function computeMonthlyHourlyPanelOutputKw(params: {
 
     dayCursor = 0
     for (let m = 0; m < 12; m++) {
-      const days = DAYS_IN_MONTH_LOCAL[m]
+      const days = DAYS_IN_MONTH[m]
       const monthSums = monthlyHourlyKw[m]
       for (let d = 0; d < days; d++) {
         for (let h = 0; h < 24; h++) {
@@ -922,7 +921,7 @@ export function computeMonthlyHourlyPanelOutputKw(params: {
         // Angle-dependent glass IAM is already accounted for inside poaWm2
         const acKw = panelKwStc * (poaWm2 / 1000) * tempFactor * dcSystemDerate * inverterEfficiency
         hourly[h] = Math.max(0, acKw)
-        annualKwh += hourly[h] * DAYS_IN_MONTH_LOCAL[m]
+        annualKwh += hourly[h] * DAYS_IN_MONTH[m]
       }
 
       if (unshadedPoaWm2 > 0) {
@@ -930,7 +929,7 @@ export function computeMonthlyHourlyPanelOutputKw(params: {
         const tempFactorU = Math.max(0.72, Math.min(1.12, 1 + tempCoeff * (cellTempU - 25)))
         const unshadedKw =
           panelKwStc * (unshadedPoaWm2 / 1000) * tempFactorU * dcSystemDerate * inverterEfficiency
-        unshadedAnnualKwh += Math.max(0, unshadedKw) * DAYS_IN_MONTH_LOCAL[m]
+        unshadedAnnualKwh += Math.max(0, unshadedKw) * DAYS_IN_MONTH[m]
       }
     }
 

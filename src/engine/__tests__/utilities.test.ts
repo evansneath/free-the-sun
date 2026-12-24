@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { APP_VERSION } from '../../config/app'
 import { GENERAL_CLIMATE_DEFAULTS } from '../../data/climate'
 import { BATTERY_CATALOG, MONTHLY_USAGE_PRESETS, SOLAR_PANEL_PRESETS } from '../../data/equipment'
 import { ALL_US_UTILITY_PROVIDERS } from '../../data/utilities'
@@ -244,5 +245,12 @@ describe('US Utility Catalog Structural Integrity & Seasonal Tariffs', () => {
     expect(jul.demandChargeUsd).toBeGreaterThan(jan.demandChargeUsd)
     expect(jul.demandChargeUsd).toBeCloseTo(jul.peakDemandKw * 19.9, 1)
     expect(jan.demandChargeUsd).toBeCloseTo(jan.peakDemandKw * 6.8, 1)
+  })
+
+  it('derives APP_VERSION strictly from package.json via Vite __APP_VERSION__ with no hardcoded drift', () => {
+    expect(typeof __APP_VERSION__).toBe('string')
+    expect(__APP_VERSION__).toMatch(/^\d+\.\d+\.\d+/)
+    expect(APP_VERSION).toBe(`v${__APP_VERSION__}`)
+    expect(APP_VERSION).not.toBe('v0.0.0-dev')
   })
 })
