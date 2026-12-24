@@ -28,7 +28,7 @@ Free The Sun runs entirely in the browser with no backend server and no mandator
 
 - **UI:** React 19, TypeScript 5.8 (strict), Tailwind CSS v4, Lucide Icons
 - **Mapping & Charts:** Leaflet 1.9, Recharts 2.15
-- **Build & Test:** Vite 7, Vitest 3 (88 automated unit, physics-invariant, tariff, and telemetry tests)
+- **Build & Test:** Vite 7, Vitest 5 (88 automated unit, physics-invariant, tariff, and telemetry tests)
 - **External Free APIs (client-side):** Open-Meteo Archive API (weather), Esri World Imagery (satellite tiles), OpenStreetMap Nominatim & Photon (geocoding)
 
 ---
@@ -37,7 +37,7 @@ Free The Sun runs entirely in the browser with no backend server and no mandator
 
 ```text
 ├── .github/workflows/
-│   └── ci-deploy.yml          # GitHub Actions CI (typecheck, Vitest, build) & Pages CD
+│   └── ci-deploy.yml          # GitHub Actions CI (CVE audit, typecheck, Vitest, build) & Pages CD
 ├── src/
 │   ├── components/            # Step 01–06 UI, Green Button import card, map studio, EV/Rate modals & PDF report
 │   ├── config/                # Single-source APP_VERSION, physical/financial constants & optional URLs
@@ -346,8 +346,9 @@ Copy [`.env.example`](./.env.example) to `.env` if you want to customize optiona
 ### Continuous Deployment to GitHub Pages (Included)
 This repository ships with [`.github/workflows/ci-deploy.yml`](./.github/workflows/ci-deploy.yml):
 
-1. **Pull Requests & Pushes to `main`:** Runs the `test` job (`npm ci`, `npm run typecheck`, `npm test`, and `npm run build`).
-2. **Pushes to `main` (or manual `workflow_dispatch`):** Once `test` passes, the `deploy` job uses `actions/configure-pages` to automatically detect the site's base path (`/free-the-sun/` on default GitHub Pages, or `/` if a custom domain is later attached), builds `dist/` with `VITE_BASE_PATH`, adds `.nojekyll`, and deploys via `actions/deploy-pages`.
+1. **Pull Requests & Pushes to `main`:** Runs the `test` job (`npm ci`, production CVE check via `npm audit --omit=dev --audit-level=moderate`, `npm run typecheck`, `npm test`, and `npm run build`) alongside a dedicated `security` job auditing both production (`moderate+`) and full-tree including devDependencies (`high+`) CVEs.
+2. **Weekly CVE Scan:** Runs the `security` job automatically every Monday at `08:00 UTC` to catch newly disclosed package vulnerabilities even between commits.
+3. **Pushes to `main` (or manual `workflow_dispatch`):** Once `test` passes, the `deploy` job uses `actions/configure-pages` to automatically detect the site's base path (`/free-the-sun/` on default GitHub Pages, or `/` if a custom domain is later attached), builds `dist/` with `VITE_BASE_PATH`, adds `.nojekyll`, and deploys via `actions/deploy-pages`.
 
 **One-time repository setup:**
 1. Open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.

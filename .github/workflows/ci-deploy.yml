@@ -7,6 +7,9 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    # Weekly automated package CVE check every Monday at 08:00 UTC
+    - cron: '0 8 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -15,6 +18,7 @@ permissions:
 jobs:
   test:
     name: Typecheck, Test & Verify Build
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
@@ -30,6 +34,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit production dependencies (moderate+ CVEs)
+        run: npm audit --omit=dev --audit-level=moderate
+
       - name: TypeScript typecheck
         run: npm run typecheck
 
@@ -38,6 +45,25 @@ jobs:
 
       - name: Verify production build
         run: npm run build
+
+  security:
+    name: Security Audit (Package CVEs)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Audit production dependencies (moderate+ CVEs)
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Audit all dependencies including devDependencies (high+ CVEs)
+        run: npm audit --audit-level=high
 
   deploy:
     name: Deploy to GitHub Pages
