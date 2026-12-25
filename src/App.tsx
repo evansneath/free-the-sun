@@ -1422,6 +1422,10 @@ export const App: React.FC = () => {
               rankedPlanes={rankedPlanes}
               panelSpec={deferredPanelSpec}
               batterySpec={deferredBatterySpec}
+              householdProfile={deferredHouseholdProfile}
+              monthlyUsageKwh={deferredMonthlyUsageKwh}
+              climate={deferredClimate}
+              importedLoad={deferredImportedLoad}
               gridMode={deferredGridConnectionMode}
               onChangeGridMode={handleChangeGridMode}
               taxCreditPct={deferredTaxCreditPct}
@@ -1784,6 +1788,7 @@ export const App: React.FC = () => {
       currentRatePlan={currentRatePlan}
       gridMode={deferredGridConnectionMode}
       householdProfile={deferredHouseholdProfile}
+      monthlyUsageKwh={deferredMonthlyUsageKwh}
       importedLoad={deferredImportedLoad}
       rankedPlanes={rankedPlanes}
       climate={deferredClimate}

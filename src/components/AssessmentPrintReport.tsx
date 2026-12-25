@@ -6,13 +6,14 @@ import {
   COPYRIGHT_YEAR,
   SOURCE_REPO_URL,
 } from '../config/app'
-import { MAX_TAX_CREDIT_PCT } from '../config/constants'
+import { DEFAULT_BATTERY_INSTALL_LOCATION, MAX_TAX_CREDIT_PCT } from '../config/constants'
 import {
   computeEvEnergySummary,
   getEffectiveEvVehicles,
   getHomeEnvelopeSpec,
   resolveBatteryBackupReserve,
 } from '../engine/loadProfile'
+import { computeGridOutageSurvival } from '../engine/outageSurvival'
 import {
   buildCashVsLoanFinancialAnalysis,
   DEFAULT_FINANCING_OPTIONS,
@@ -42,6 +43,7 @@ interface AssessmentPrintReportProps {
   currentRatePlan: RatePlan
   gridMode: GridConnectionMode
   householdProfile: HouseholdProfile
+  monthlyUsageKwh?: number[]
   importedLoad?: ImportedLoadTelemetry | null
   rankedPlanes: RoofPlaneAnalysis[]
   climate: MonthlyClimateData[]
@@ -80,6 +82,7 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
   currentRatePlan,
   gridMode,
   householdProfile,
+  monthlyUsageKwh,
   importedLoad = null,
   rankedPlanes,
   climate,
@@ -175,12 +178,47 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
     ? importedLoad.measuredMonths.filter(Boolean).length
     : 0
   const isFullYearImported = importedMeasuredMonths === 12
+  const effectiveMonthlyUsage = monthlyUsageKwh ?? activeEval.months.map((m) => m.homeLoadKwh)
   const resolvedBackupReserve = resolveBatteryBackupReserve({
     householdProfile,
-    monthlyUsageKwh: activeEval.months.map((m) => m.homeLoadKwh),
+    monthlyUsageKwh: effectiveMonthlyUsage,
     totalBatteryCapacityKwh: activeEval.batteryCapacityKwh || batterySpec.usableCapacityKwh,
     importedLoad,
   })
+  const winterOutageReserve = computeGridOutageSurvival({
+    batterySpec,
+    batteryUnits: activeEval.batteryUnits,
+    rankedPlanes,
+    panelCount: activeEval.panelCount,
+    householdProfile,
+    monthlyUsageKwh: effectiveMonthlyUsage,
+    climate,
+    importedLoad,
+    season: 'winter',
+    weather: 'typical',
+    startSocMode: 'reserve',
+    withSoftStarter: false,
+  })
+  const winterOutageStorm = computeGridOutageSurvival({
+    batterySpec,
+    batteryUnits: activeEval.batteryUnits,
+    rankedPlanes,
+    panelCount: activeEval.panelCount,
+    householdProfile,
+    monthlyUsageKwh: effectiveMonthlyUsage,
+    climate,
+    importedLoad,
+    season: 'winter',
+    weather: 'cloudy-storm',
+    startSocMode: 'storm-watch',
+    withSoftStarter: false,
+  })
+  const installLocationLabel =
+    (batterySpec.installationLocation ?? DEFAULT_BATTERY_INSTALL_LOCATION) === 'indoor-conditioned'
+      ? 'Conditioned Indoor'
+      : (batterySpec.installationLocation ?? DEFAULT_BATTERY_INSTALL_LOCATION) === 'outdoor'
+        ? 'Outdoor Exterior Wall'
+        : 'Unconditioned Garage'
   const backupSummaryText = resolvedBackupReserve.enabled
     ? ` · Backup target: ${resolvedBackupReserve.summaryLabel}`
     : ''
@@ -786,6 +824,70 @@ export const AssessmentPrintReport: React.FC<AssessmentPrintReportProps> = React
             </tr>
           </tbody>
         </table>
+      </section>
+
+      {/* Grid Outage Survival & Battery Realism Summary */}
+      <section className="mb-4 p-3 rounded border border-[#D9D4C9] bg-[#FAF9F6] break-inside-avoid space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[10px] font-mono-num uppercase tracking-wider text-[#5A5F5A] font-semibold">
+            Grid Outage Survival &amp; Battery Realism (Winter 6 PM Onset)
+          </h3>
+          {activeEval.batteryUnits > 0 && (
+            <span className="text-[10px] font-mono-num text-[#5A5F5A]">
+              Location: <strong className="text-[#171917]">{installLocationLabel}</strong> ·{' '}
+              Inverter: <strong className="text-[#171917]">{winterOutageReserve.inverterContinuousKw} kW / {winterOutageReserve.inverterSurgeLraAmps} A LRA</strong>
+            </span>
+          )}
+        </div>
+        {!winterOutageReserve.hasBackupCapability ? (
+          <p className="text-[10.5px] text-[#5A5F5A]">
+            <strong>Solar-Only (0 Batteries):</strong> Grid-tied inverters shut down automatically during utility outages (IEEE 1547 anti-islanding) — 0 hrs outage backup.
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-2 font-mono-num text-[10px] pt-1">
+              <div>
+                <div className="font-sans text-[9.5px] text-[#5A5F5A]">Critical (Typical · Reserve)</div>
+                <div className="font-bold text-[#171917]">
+                  {winterOutageReserve.criticalLoads.isIndefinite
+                    ? 'Indefinite (7+ d)'
+                    : `${winterOutageReserve.criticalLoads.survivalHours.toFixed(1)} hrs`}
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-[9.5px] text-[#5A5F5A]">Whole-Home (Typical · Reserve)</div>
+                <div className="font-bold text-[#171917]">
+                  {winterOutageReserve.wholeHome.isIndefinite
+                    ? 'Indefinite (7+ d)'
+                    : `${winterOutageReserve.wholeHome.survivalHours.toFixed(1)} hrs`}
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-[9.5px] text-[#5A5F5A]">Critical (Cloudy · 100% Storm)</div>
+                <div className="font-bold text-[#171917]">
+                  {winterOutageStorm.criticalLoads.isIndefinite
+                    ? 'Indefinite (7+ d)'
+                    : `${winterOutageStorm.criticalLoads.survivalHours.toFixed(1)} hrs`}
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-[9.5px] text-[#5A5F5A]">Annual Standby / Thermal</div>
+                <div className="font-bold text-[#171917]">
+                  {(activeEval.annualBatteryStandbyKwh ?? 0).toLocaleString()} kWh idle
+                  {(activeEval.annualBatteryHeaterKwh ?? 0) > 0
+                    ? ` + ${(activeEval.annualBatteryHeaterKwh ?? 0).toLocaleString()} heat`
+                    : ''}
+                  {(activeEval.worstMonthThermalDeratePct ?? 0) >= 0.5
+                    ? ` (−${activeEval.worstMonthThermalDeratePct}% winter cap)`
+                    : ''}
+                </div>
+              </div>
+            </div>
+            <p className="text-[10px] text-[#5A5F5A] pt-1 border-t border-[#E6E2D8]">
+              <strong>Motor Surge Status:</strong> {winterOutageReserve.summaryAdvisory}
+            </p>
+          </>
+        )}
       </section>
 
       {/* Preliminary Engineering Disclaimer */}

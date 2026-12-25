@@ -176,6 +176,21 @@ export const GLOSSARY = {
     definition:
       'Most solar loans assume you pay down your principal with any upfront tax credits or rebates by Month 18 to keep the advertised lower monthly payment; otherwise the payment steps up.',
   },
+  lra: {
+    title: 'LRA — Locked Rotor Amps (Motor Surge)',
+    definition:
+      'The brief split-second starting current spike (at 240V) required to spin up a heavy AC compressor, heat pump, or submersible well pump from a standstill. Exceeding your inverter’s LRA rating trips backup power unless you add a soft starter or stacked inverters.',
+  },
+  'parasitic-draw': {
+    title: 'Battery Standby / Parasitic Draw',
+    definition:
+      'Continuous 24/7 idle electricity (typically 40–100 W, or ~350–875 kWh/yr) consumed by a hybrid battery inverter, battery management system (BMS), and backup gateway simply to stay online.',
+  },
+  'thermal-derating': {
+    title: 'Cold-Weather Battery Thermal Derating',
+    definition:
+      'Below ~50°F (10°C), LFP batteries experience higher internal resistance, lower charge acceptance, and active internal cell-heater power draw to protect cells from freezing damage—making indoor or garage placement significantly more efficient in cold climates.',
+  },
 } as const satisfies Record<string, GlossaryEntry>
 
 export type GlossaryTermId = keyof typeof GLOSSARY

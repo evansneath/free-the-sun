@@ -170,7 +170,7 @@ function buildPhysicsCacheKey(params: {
 
   const batSig =
     batteryUnits > 0
-      ? `${batterySpec.usableCapacityKwh}:${batterySpec.maxDischargeKw}:${batterySpec.maxChargeKw}:${batterySpec.maxChargeWithExpansionKw}:${batterySpec.roundTripEfficiency}:${batterySpec.inverterEfficiency}:${batterySpec.maxSolarDcKw}:${batterySpec.expansionArchitecture}`
+      ? `${batterySpec.usableCapacityKwh}:${batterySpec.maxDischargeKw}:${batterySpec.maxChargeKw}:${batterySpec.maxChargeWithExpansionKw}:${batterySpec.roundTripEfficiency}:${batterySpec.inverterEfficiency}:${batterySpec.maxSolarDcKw}:${batterySpec.expansionArchitecture}:${batterySpec.standbyPowerW ?? ''}:${batterySpec.installationLocation ?? ''}:${batterySpec.lraRatingAmps ?? ''}`
       : '0'
 
   const evSig = (hp.evVehicles ?? [])
@@ -2193,6 +2193,36 @@ export function computeSystemRecommendation(params: {
           `Hybrid meter telemetry: ${measuredMoCount} of 12 months replayed directly from your imported ${importedLoad.sourceLabel} (${importedLoad.intervalMinutes}-min intervals), with the remaining ${12 - measuredMoCount} months extrapolated from your Step 01 household profile.`,
         )
       }
+    }
+
+    if (
+      selectedRecommended.batteryUnits > 0 &&
+      ((selectedRecommended.annualBatteryStandbyKwh ?? 0) +
+        (selectedRecommended.annualBatteryHeaterKwh ?? 0)) >=
+        100
+    ) {
+      const standbyKwh = Math.round(selectedRecommended.annualBatteryStandbyKwh ?? 0)
+      const heaterKwh = Math.round(selectedRecommended.annualBatteryHeaterKwh ?? 0)
+      const deratePct = selectedRecommended.worstMonthThermalDeratePct ?? 0
+      const locLabel =
+        batterySpec.installationLocation === 'outdoor'
+          ? 'outdoor wall'
+          : batterySpec.installationLocation === 'indoor-conditioned'
+            ? 'conditioned indoor'
+            : 'unconditioned garage'
+      honestInsights.push(
+        `Battery standby & thermal overhead (${locLabel}): Continuous inverter idle draw uses ~${standbyKwh.toLocaleString()} kWh/yr${
+          heaterKwh >= 10
+            ? ` plus ~${heaterKwh.toLocaleString()} kWh/yr for cold-weather LFP cell heating (peak winter usable capacity derated ~${deratePct.toFixed(0)}%)`
+            : deratePct >= 4
+              ? ` (peak winter usable capacity derated ~${deratePct.toFixed(0)}% in cold weather)`
+              : ''
+        }.${
+          batterySpec.installationLocation === 'outdoor' && (heaterKwh >= 120 || deratePct >= 10)
+            ? ' Mounting in a garage or conditioned indoor space reduces winter thermal losses and preserves outage capacity.'
+            : ''
+        }`,
+      )
     }
 
     if ((selectedRecommended.annualSnowLossPct ?? 0) >= 2.0) {

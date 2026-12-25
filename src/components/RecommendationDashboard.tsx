@@ -1,5 +1,5 @@
 import { Info, Printer, RotateCcw } from 'lucide-react'
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import {
   Area,
   Bar,
@@ -30,10 +30,14 @@ import { getDemandRateForMonth, getEffectiveBatteryPowerLimits } from '../engine
 import { GlossaryTerm } from './GlossaryTerm'
 import { InfoTooltip } from './InfoTooltip'
 import { NumericInput } from './NumericInput'
+import { OutageSurvivalCard } from './OutageSurvivalCard'
 import type {
   BatterySpec,
   FinancingOptions,
   GridConnectionMode,
+  HouseholdProfile,
+  ImportedLoadTelemetry,
+  MonthlyClimateData,
   RatePlan,
   RoofPlaneAnalysis,
   SolarPanelSpec,
@@ -47,6 +51,10 @@ interface RecommendationDashboardProps {
   rankedPlanes: RoofPlaneAnalysis[]
   panelSpec: SolarPanelSpec
   batterySpec: BatterySpec
+  householdProfile: HouseholdProfile
+  monthlyUsageKwh: number[]
+  climate: MonthlyClimateData[]
+  importedLoad?: ImportedLoadTelemetry | null
   gridMode: GridConnectionMode
   onChangeGridMode: (mode: GridConnectionMode) => void
   taxCreditPct: number
@@ -270,6 +278,10 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
   rankedPlanes,
   panelSpec,
   batterySpec,
+  householdProfile,
+  monthlyUsageKwh,
+  climate,
+  importedLoad = null,
   gridMode,
   onChangeGridMode,
   taxCreditPct,
@@ -297,6 +309,11 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
   const updateFinancing = (patch: Partial<FinancingOptions>) => {
     onChangeFinancingOptions?.({ ...financingOptions, ...patch })
   }
+
+  const handleSimulateOneBattery = useCallback(
+    () => onOverrideBatteries(1),
+    [onOverrideBatteries],
+  )
 
   const totalRoofCapacityPanels = useMemo(
     () => rankedPlanes.reduce((s, p) => s + p.maxPanels, 0),
@@ -338,6 +355,7 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
           : `${pt.ratePeriodName} ($${pt.energyRatePerKwh.toFixed(3)}/kWh)`,
         solarKw: Number(pt.solarKw.toFixed(2)),
         loadKw: Number(pt.loadKw.toFixed(2)),
+        parasiticLoadKw: Number((pt.parasiticLoadKw ?? 0).toFixed(3)),
         batteryFlowKw: Number(pt.batteryFlowKw.toFixed(2)) as number | null,
         batteryFlowDisplayKw: Number(pt.batteryFlowKw.toFixed(2)),
         batteryDischargeKw: pt.batteryFlowKw < 0 ? Number((-pt.batteryFlowKw).toFixed(2)) : 0,
@@ -2663,6 +2681,12 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
                         <span>Home Load</span>
                         <span className="font-semibold">{pt.loadKw.toFixed(2)} kW</span>
                       </div>
+                      {pt.parasiticLoadKw > 0 && (
+                        <div className="flex items-center justify-between gap-4 text-[#5A5F5A]">
+                          <span>Battery Idle / Heat</span>
+                          <span className="font-semibold">+{pt.parasiticLoadKw.toFixed(2)} kW</span>
+                        </div>
+                      )}
                       {isOffGrid ? (
                         <>
                           {pt.unmetLoadKw > 0 ? (
@@ -3080,6 +3104,33 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
             </>
           )}
         </div>
+
+        {activeEval.batteryUnits > 0 &&
+          ((activeEval.annualBatteryStandbyKwh ?? 0) > 0 ||
+            (activeEval.annualBatteryHeaterKwh ?? 0) > 0 ||
+            (activeEval.worstMonthThermalDeratePct ?? 0) >= 0.5) && (
+            <div className="pt-2 border-t border-[#EAE6DD] flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono-num text-[#5A5F5A]">
+              <span>
+                {monthSim.monthName}{' '}
+                <GlossaryTerm id="parasitic-draw">battery overhead</GlossaryTerm>:{' '}
+                <strong className="text-[#171917]">
+                  {(monthSim.batteryOverheadKwh ?? 0).toFixed(0)} kWh
+                </strong>{' '}
+                (annual: {(activeEval.annualBatteryStandbyKwh ?? 0).toLocaleString()} kWh idle
+                {(activeEval.annualBatteryHeaterKwh ?? 0) > 0
+                  ? ` + ${(activeEval.annualBatteryHeaterKwh ?? 0).toLocaleString()} kWh pack heater`
+                  : ''}
+                )
+              </span>
+              {(monthSim.thermalCapacityDeratePct ?? 0) >= 0.5 && (
+                <span className="text-[#B45309]">
+                  <GlossaryTerm id="thermal-derating">Cold thermal derate</GlossaryTerm>:{' '}
+                  <strong>−{(monthSim.thermalCapacityDeratePct ?? 0).toFixed(1)}%</strong> usable
+                  capacity in {monthSim.monthName}
+                </span>
+              )}
+            </div>
+          )}
       </div>
 
       {/* 6. 12-Month Solar Generation vs. Usage & Cloud Cover */}
@@ -3175,6 +3226,19 @@ export const RecommendationDashboard: React.FC<RecommendationDashboardProps> = R
           </ResponsiveContainer>
         </div>
       </div>
+
+      {/* 7. Grid Outage Survival & Motor Starting Surge (LRA) Analysis */}
+      <OutageSurvivalCard
+        batterySpec={batterySpec}
+        batteryUnits={activeEval.batteryUnits}
+        rankedPlanes={rankedPlanes}
+        panelCount={activeEval.panelCount}
+        householdProfile={householdProfile}
+        monthlyUsageKwh={monthlyUsageKwh}
+        climate={climate}
+        importedLoad={importedLoad}
+        onSimulateOneBattery={handleSimulateOneBattery}
+      />
     </div>
   )
 })

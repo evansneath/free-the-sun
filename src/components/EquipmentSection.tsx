@@ -1,9 +1,24 @@
 import { RotateCcw } from 'lucide-react'
 import React from 'react'
-import { MAX_ANNUAL_VPP_CREDIT_USD, MAX_TAX_CREDIT_PCT } from '../config/constants'
+import {
+  DEFAULT_BATTERY_INSTALL_LOCATION,
+  DEFAULT_BATTERY_LRA_AMPS,
+  DEFAULT_BATTERY_STANDBY_W,
+  MAX_ANNUAL_VPP_CREDIT_USD,
+  MAX_BATTERY_LRA_AMPS,
+  MAX_BATTERY_STANDBY_W,
+  MAX_TAX_CREDIT_PCT,
+  MIN_BATTERY_LRA_AMPS,
+  MIN_BATTERY_STANDBY_W,
+} from '../config/constants'
 import { BATTERY_CATALOG, SOLAR_PANEL_PRESETS } from '../data/equipment'
 import { OFF_GRID_MAX_BATTERY_UNITS } from '../engine/recommender'
-import type { BatterySpec, GridConnectionMode, SolarPanelSpec } from '../types/models'
+import type {
+  BatteryInstallLocation,
+  BatterySpec,
+  GridConnectionMode,
+  SolarPanelSpec,
+} from '../types/models'
 import { GlossaryTerm } from './GlossaryTerm'
 import { InfoTooltip } from './InfoTooltip'
 import { NumericInput } from './NumericInput'
@@ -81,7 +96,78 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
           })}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        {/* Battery Installation Location (Cold-Weather LFP Thermal Derating) */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-1 text-xs font-semibold text-[#171917]">
+            <span>
+              Battery installation environment (
+              <GlossaryTerm id="thermal-derating">cold-weather LFP derating</GlossaryTerm>)
+            </span>
+            <InfoTooltip
+              align="left"
+              label="How battery installation location affects winter performance"
+              text="LFP battery cells temporarily lose usable capacity and charge rate below 10°C (50°F) and engage internal cell heaters below 5°C (41°F). Conditioned spaces stay near 20°C year-round; unconditioned garages buffer deep winter freezes; outdoor exterior walls experience full ambient cold."
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  id: 'indoor-conditioned',
+                  title: 'Conditioned Indoor',
+                  desc: 'Climate-controlled utility room or basement (~68°F / 20°C year-round). Zero cold derating or heater draw.',
+                },
+                {
+                  id: 'unconditioned-garage',
+                  title: 'Unconditioned Garage',
+                  desc: 'Attached or detached unheated garage (buffers freezes by ~12–15°F). Mild winter derating in cold climates.',
+                },
+                {
+                  id: 'outdoor',
+                  title: 'Outdoor Exterior Wall',
+                  desc: 'Exposed to outdoor winter ambient temps. Models cold capacity loss (up to −25%), charge throttling & pack heating.',
+                },
+              ] as Array<{ id: BatteryInstallLocation; title: string; desc: string }>
+            ).map((opt) => {
+              const activeLoc =
+                batterySpec.installationLocation ?? DEFAULT_BATTERY_INSTALL_LOCATION
+              const isSelected = activeLoc === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    onChangeBatterySpec({
+                      ...batterySpec,
+                      installationLocation: opt.id,
+                    })
+                  }
+                  className={`text-left rounded border p-3 transition-colors cursor-pointer space-y-1 ${
+                    isSelected
+                      ? 'border-[#171917] bg-white ring-1 ring-[#171917]'
+                      : 'border-[#D9D4C9] bg-[#FAF9F6] hover:border-[#868B84]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#171917]">{opt.title}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num uppercase ${
+                        isSelected
+                          ? 'bg-[#171917] text-[#F5F3EE]'
+                          : 'border border-[#C8C3B8] text-[#5A5F5A]'
+                      }`}
+                    >
+                      {isSelected ? 'Selected' : 'Select'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#5A5F5A] leading-relaxed">{opt.desc}</p>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
               <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
@@ -289,7 +375,11 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
               </div>
               <p className="text-[11px] text-[#5A5F5A] leading-relaxed">
                 1st unit houses the hybrid inverter; extra modules are lower-cost DC battery packs sharing its{' '}
-                <strong className="text-[#171917]">{batterySpec.maxDischargeKw} kW</strong> AC output and{' '}
+                <strong className="text-[#171917]">{batterySpec.maxDischargeKw} kW</strong> AC output,{' '}
+                <strong className="text-[#171917]">
+                  {batterySpec.lraRatingAmps ?? DEFAULT_BATTERY_LRA_AMPS} A
+                </strong>{' '}
+                LRA surge, and{' '}
                 <strong className="text-[#171917]">{batterySpec.maxSolarDcKw} kW</strong> PV cap.
               </p>
               <div className="text-[11px] font-mono-num text-[#868B84]">
@@ -330,11 +420,15 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
                 </span>
               </div>
               <p className="text-[11px] text-[#5A5F5A] leading-relaxed">
-                Every module includes its own integrated inverter — discharge kW, charge kW, and PV limit scale linearly (e.g. 2× ={' '}
+                Every module includes its own integrated inverter — discharge kW, charge kW, LRA surge, and PV limit scale linearly (e.g. 2× ={' '}
                 <strong className="text-[#171917]">
                   {(batterySpec.maxDischargeKw * 2).toFixed(1)} kW
                 </strong>{' '}
                 AC,{' '}
+                <strong className="text-[#171917]">
+                  {(batterySpec.lraRatingAmps ?? DEFAULT_BATTERY_LRA_AMPS) * 2} A
+                </strong>{' '}
+                LRA,{' '}
                 <strong className="text-[#171917]">
                   {(batterySpec.maxSolarDcKw * 2).toFixed(0)} kW
                 </strong>{' '}
@@ -347,7 +441,78 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        {/* Battery Installation Location (Cold-Weather LFP Thermal Derating) */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-1 text-xs font-semibold text-[#171917]">
+            <span>
+              Battery installation environment (
+              <GlossaryTerm id="thermal-derating">cold-weather LFP derating</GlossaryTerm>)
+            </span>
+            <InfoTooltip
+              align="left"
+              label="How battery installation location affects winter performance"
+              text="LFP battery cells temporarily lose usable capacity and charge rate below 10°C (50°F) and engage internal cell heaters below 5°C (41°F). Conditioned spaces stay near 20°C year-round; unconditioned garages buffer deep winter freezes; outdoor exterior walls experience full ambient cold."
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  id: 'indoor-conditioned',
+                  title: 'Conditioned Indoor',
+                  desc: 'Climate-controlled utility room or basement (~68°F / 20°C year-round). Zero cold derating or heater draw.',
+                },
+                {
+                  id: 'unconditioned-garage',
+                  title: 'Unconditioned Garage',
+                  desc: 'Attached or detached unheated garage (buffers freezes by ~12–15°F). Mild winter derating in cold climates.',
+                },
+                {
+                  id: 'outdoor',
+                  title: 'Outdoor Exterior Wall',
+                  desc: 'Exposed to outdoor winter ambient temps. Models cold capacity loss (up to −25%), charge throttling & pack heating.',
+                },
+              ] as Array<{ id: BatteryInstallLocation; title: string; desc: string }>
+            ).map((opt) => {
+              const activeLoc =
+                batterySpec.installationLocation ?? DEFAULT_BATTERY_INSTALL_LOCATION
+              const isSelected = activeLoc === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    onChangeBatterySpec({
+                      ...batterySpec,
+                      installationLocation: opt.id,
+                    })
+                  }
+                  className={`text-left rounded border p-3 transition-colors cursor-pointer space-y-1 ${
+                    isSelected
+                      ? 'border-[#171917] bg-white ring-1 ring-[#171917]'
+                      : 'border-[#D9D4C9] bg-[#FAF9F6] hover:border-[#868B84]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#171917]">{opt.title}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num uppercase ${
+                        isSelected
+                          ? 'bg-[#171917] text-[#F5F3EE]'
+                          : 'border border-[#C8C3B8] text-[#5A5F5A]'
+                      }`}
+                    >
+                      {isSelected ? 'Selected' : 'Select'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#5A5F5A] leading-relaxed">{opt.desc}</p>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
               <label className="text-xs font-medium text-[#5A5F5A] leading-snug">Usable Capacity (kWh)</label>
@@ -598,6 +763,61 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
                 onChangeBatterySpec({
                   ...batterySpec,
                   annualDegradationPct: v,
+                })
+              }
+            />
+          </div>
+
+          <div className="flex flex-col justify-between gap-1.5">
+            <div className="flex items-start gap-1">
+              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
+                <GlossaryTerm id="parasitic-draw">Standby Idle Draw</GlossaryTerm> (W)
+              </label>
+              <InfoTooltip
+                align="center"
+                label="How battery standby parasitic draw affects energy use"
+                text="Continuous 24/7 idle power consumed by the hybrid inverter, gateway, and BMS electronics (typically 40–80 W, or ~525 kWh/yr at 60 W). DC expansion packs add ~10 W each; stacked inverters add ~85% per unit. Set 0 W to disable."
+              />
+            </div>
+            <NumericInput
+              value={batterySpec.standbyPowerW ?? DEFAULT_BATTERY_STANDBY_W}
+              min={MIN_BATTERY_STANDBY_W}
+              max={MAX_BATTERY_STANDBY_W}
+              allowDecimal={false}
+              roundDecimals={0}
+              fallback={DEFAULT_BATTERY_STANDBY_W}
+              commitMinWhenCleared
+              onCommit={(v) =>
+                onChangeBatterySpec({
+                  ...batterySpec,
+                  standbyPowerW: v,
+                })
+              }
+            />
+          </div>
+
+          <div className="flex flex-col justify-between gap-1.5">
+            <div className="flex items-start gap-1">
+              <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
+                Motor Surge (<GlossaryTerm id="lra">LRA</GlossaryTerm> @ 240V)
+              </label>
+              <InfoTooltip
+                align="right"
+                label="How Locked Rotor Amps (LRA) affects grid outage backup"
+                text="Peak split-second motor-starting current (240V Locked Rotor Amps) per inverter when starting central AC compressors or well pumps off-grid (e.g., 185 A for Powerwall 3, ~120 A for Enphase IQ8/5P stacks). Scales per unit with Stacked Inverters."
+              />
+            </div>
+            <NumericInput
+              value={batterySpec.lraRatingAmps ?? DEFAULT_BATTERY_LRA_AMPS}
+              min={MIN_BATTERY_LRA_AMPS}
+              max={MAX_BATTERY_LRA_AMPS}
+              allowDecimal={false}
+              roundDecimals={0}
+              fallback={DEFAULT_BATTERY_LRA_AMPS}
+              onCommit={(v) =>
+                onChangeBatterySpec({
+                  ...batterySpec,
+                  lraRatingAmps: v,
                 })
               }
             />

@@ -2,7 +2,10 @@ import { STORAGE_KEYS } from '../config/app'
 import {
   DEFAULT_BATTERY_BACKUP_HOURS,
   DEFAULT_BATTERY_BACKUP_KWH,
+  DEFAULT_BATTERY_INSTALL_LOCATION,
+  DEFAULT_BATTERY_LRA_AMPS,
   DEFAULT_BATTERY_RESERVE_PCT,
+  DEFAULT_BATTERY_STANDBY_W,
   DEFAULT_TAX_CREDIT_PCT,
   DEFAULT_UTILITY_ESCALATION_PCT,
   EV_BOUNDS,
@@ -12,12 +15,16 @@ import {
   MAX_ANNUAL_VPP_CREDIT_USD,
   MAX_BATTERY_BACKUP_HOURS,
   MAX_BATTERY_BACKUP_KWH,
+  MAX_BATTERY_LRA_AMPS,
+  MAX_BATTERY_STANDBY_W,
   MAX_EV_VEHICLES,
   MAX_TAX_CREDIT_PCT,
   MAX_USER_RESERVE_PCT,
   MAX_UTILITY_ESCALATION_PCT,
   MIN_BATTERY_BACKUP_HOURS,
   MIN_BATTERY_BACKUP_KWH,
+  MIN_BATTERY_LRA_AMPS,
+  MIN_BATTERY_STANDBY_W,
   MIN_UTILITY_ESCALATION_PCT,
   MONTHS_PER_YEAR,
 } from '../config/constants'
@@ -25,6 +32,7 @@ import { BATTERY_CATALOG, SOLAR_PANEL_PRESETS } from '../data/equipment'
 import { DEFAULT_HOUSEHOLD_PROFILE, getDefaultEvStartHour } from '../engine/loadProfile'
 import { DEFAULT_FINANCING_OPTIONS } from '../engine/recommender'
 import type {
+  BatteryInstallLocation,
   BatterySpec,
   EvVehicleClass,
   EvVehicleProfile,
@@ -154,6 +162,32 @@ function sanitizeBatterySpec(raw: Record<string, unknown>): BatterySpec {
       clampNum(raw.expectedLifespanYears, 5, 30, def.expectedLifespanYears),
     ),
     annualDegradationPct: clampNum(raw.annualDegradationPct, 0, 5, def.annualDegradationPct),
+    standbyPowerW: Math.round(
+      clampNum(
+        raw.standbyPowerW,
+        MIN_BATTERY_STANDBY_W,
+        MAX_BATTERY_STANDBY_W,
+        def.standbyPowerW ?? DEFAULT_BATTERY_STANDBY_W,
+      ),
+    ),
+    installationLocation: ((): BatteryInstallLocation => {
+      if (
+        raw.installationLocation === 'indoor-conditioned' ||
+        raw.installationLocation === 'unconditioned-garage' ||
+        raw.installationLocation === 'outdoor'
+      ) {
+        return raw.installationLocation
+      }
+      return def.installationLocation ?? DEFAULT_BATTERY_INSTALL_LOCATION
+    })(),
+    lraRatingAmps: Math.round(
+      clampNum(
+        raw.lraRatingAmps,
+        MIN_BATTERY_LRA_AMPS,
+        MAX_BATTERY_LRA_AMPS,
+        def.lraRatingAmps ?? DEFAULT_BATTERY_LRA_AMPS,
+      ),
+    ),
   }
 }
 

@@ -272,7 +272,7 @@ export function buildSiteWeatherFromOpenMeteoArchive(params: {
   const hourlyDniWm2 = new Float32Array(8760)
   const hourlyDhiWm2 = new Float32Array(8760)
   const hourlyTempC = new Float32Array(8760)
-  const hasRawRh = rawRh.length > 0
+  const hasRawRh = rhCounts.some((c) => c > 0)
   const hourlyRelativeHumidityPct = hasRawRh ? new Float32Array(8760) : undefined
   const hourlyWindMs = new Float32Array(8760)
   const hourlySnowfallCm = new Float32Array(8760)

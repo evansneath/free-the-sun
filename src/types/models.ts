@@ -47,6 +47,7 @@ export interface SolarPanelSpec {
 }
 
 export type BatteryExpansionArchitecture = 'dc-expansion' | 'stacked-inverters'
+export type BatteryInstallLocation = 'indoor-conditioned' | 'unconditioned-garage' | 'outdoor'
 
 export interface BatterySpec {
   id: string
@@ -70,6 +71,12 @@ export interface BatterySpec {
   maxUnits: number
   /** Multi-module scaling architecture: shared inverter + DC packs vs. stacked full inverter+battery units */
   expansionArchitecture: BatteryExpansionArchitecture
+  /** Continuous inverter/BMS standby idle draw for the primary unit (Watts, typical 40–100 W; default 60 W) */
+  standbyPowerW?: number
+  /** Physical mounting environment controlling cold-weather LFP capacity/charge derating & cell heating */
+  installationLocation?: BatteryInstallLocation
+  /** Maximum motor-starting Locked Rotor Amps (LRA) at 240V per primary inverter (typical 150–185 A; default 185 A) */
+  lraRatingAmps?: number
   /** Estimated installed cost for first base unit (USD) */
   baseUnitCostUsd: number
   /** Estimated installed cost for each additional module (USD) */
@@ -482,6 +489,8 @@ export interface HourlySimulationPoint {
   /** Available solar power curtailed by inverter in Zero-Export or Off-Grid mode when battery is full */
   curtailedSolarKw: number
   loadKw: number
+  /** Hourly battery inverter standby + cold-weather cell heater overhead (kW) */
+  parasiticLoadKw?: number
   /** Positive = charging battery, Negative = discharging battery */
   batteryFlowKw: number
   /** End-of-hour state of charge (%) */
@@ -513,6 +522,10 @@ export interface MonthSimulationResult {
   unmetLoadKwh: number
   selfConsumedKwh: number
   batteryThroughputKwh: number
+  /** Monthly battery inverter standby + cold-weather internal cell heater energy (kWh) */
+  batteryOverheadKwh?: number
+  /** Average monthly cold-weather LFP usable capacity derating percentage (0–25%) */
+  thermalCapacityDeratePct?: number
   peakDemandKw: number
   baseChargeUsd: number
   energyChargeUsd: number
@@ -540,6 +553,12 @@ export interface RatePlanEvaluation {
   weatherModel?: 'hourly-tmy-8760' | 'monthly-parametric'
   /** Weighted annual solar energy lost to roof snow cover across active panels (%) */
   annualSnowLossPct?: number
+  /** Annual battery inverter/BMS parasitic standby consumption (kWh/yr) */
+  annualBatteryStandbyKwh?: number
+  /** Annual cold-weather internal battery cell heater energy consumption (kWh/yr) */
+  annualBatteryHeaterKwh?: number
+  /** Peak monthly cold-weather LFP usable capacity derating percentage (0–25%) */
+  worstMonthThermalDeratePct?: number
   ratePlanId: string
   ratePlanCode: string
   ratePlanName: string
@@ -639,4 +658,81 @@ export interface SystemRecommendation {
     recommendedByPlan: RatePlanEvaluation[]
     selectedRecommended: RatePlanEvaluation
   }
+}
+
+export type OutageSeason = 'winter' | 'summer' | 'annual'
+export type OutageWeatherRegime = 'typical' | 'cloudy-storm' | 'no-solar'
+export type OutageStartSocMode = 'reserve' | 'storm-watch'
+
+export interface OutageSurvivalScenarioResult {
+  id: 'critical' | 'whole-home'
+  label: string
+  /** Hours survived in 168-hr (7-day) islanded simulation starting at 6:00 PM */
+  survivalHours: number
+  /** True when system survives full 168 hrs without depleting to 0% usable SoC */
+  isIndefinite: boolean
+  /** Pure battery-only runtime with zero solar recharge (hours) */
+  batteryOnlyHours: number
+  /** Average household load (kW) before battery overhead */
+  avgHouseholdLoadKw: number
+  /** Total average draw including battery standby + cold-weather cell heating (kW) */
+  avgTotalDrawKw: number
+  /** Peak hourly continuous running demand (kW) including battery overhead */
+  peakRunningKw: number
+  /** Effective continuous AC discharge ceiling of active inverter(s) (kW) */
+  inverterContinuousKw: number
+  /** True when peakRunningKw <= inverterContinuousKw */
+  continuousPowerOk: boolean
+  /** Average daily solar production available during the selected season/weather (kWh/day) */
+  dailySolarKwh: number
+  /** Average daily total consumption including inverter standby & heater (kWh/day) */
+  dailyTotalDemandKwh: number
+  /** Daily solar minus daily total demand (positive = net recharge surplus) */
+  dailyNetMarginKwh: number
+  /** Effective cold-derated usable energy available at outage onset (kWh) */
+  initialAvailableKwh: number
+}
+
+export type MotorSurgeStatus = 'pass' | 'marginal' | 'soft-starter' | 'overload' | 'shed-continuous'
+
+export interface MotorSurgeCheckItem {
+  id: string
+  name: string
+  category: 'motor' | 'continuous-heavy'
+  /** Locked Rotor Amps (240V equivalent) without soft starter (0 for pure resistive loads) */
+  baseLraAmps: number
+  /** Effective LRA after optional soft starter toggle */
+  effectiveLraAmps: number
+  /** Continuous running power draw (kW) */
+  runningKw: number
+  /** Pass / Marginal / Needs Soft Starter / Overload / Shed status */
+  status: MotorSurgeStatus
+  /** Whether a soft starter meaningfully reduces LRA for this motor */
+  supportsSoftStarter: boolean
+  note: string
+}
+
+export interface GridOutageSurvivalAnalysis {
+  hasBackupCapability: boolean
+  season: OutageSeason
+  weather: OutageWeatherRegime
+  startSocMode: OutageStartSocMode
+  withSoftStarter: boolean
+  ambientTempC: number
+  effectiveBatteryTempC: number
+  thermalCapacityFactor: number
+  thermalChargeFactor: number
+  standbyKw: number
+  heaterKw: number
+  effectiveBatteryCapacityKwh: number
+  startingSocPct: number
+  inverterContinuousKw: number
+  inverterSurgeLraAmps: number
+  criticalLoads: OutageSurvivalScenarioResult
+  wholeHome: OutageSurvivalScenarioResult
+  surgeChecks: MotorSurgeCheckItem[]
+  /** Overall motor surge verdict across all detected home motor loads */
+  overallSurgeStatus: 'pass' | 'marginal' | 'needs-soft-starter' | 'overload' | 'none'
+  /** Actionable single-line recommendation for backup readiness */
+  summaryAdvisory: string
 }

@@ -1,4 +1,4 @@
-import type { LatLng } from '../types/models'
+import type { BatteryInstallLocation, LatLng } from '../types/models'
 
 // ============================================================================
 // Calendar & Simulation Timebase Constants
@@ -69,6 +69,16 @@ export const MAX_SIMULATION_RESERVE_PCT = 60
 export const MAX_USER_RESERVE_PCT = 80
 export const MIN_INVERTER_EFFICIENCY = 0.88
 export const MIN_BATTERY_RTE = 0.7
+export const DEFAULT_BATTERY_STANDBY_W = 60
+export const MIN_BATTERY_STANDBY_W = 0
+export const MAX_BATTERY_STANDBY_W = 250
+export const DC_EXPANSION_PACK_STANDBY_W = 10
+export const STACKED_INVERTER_STANDBY_FACTOR = 0.85
+export const DEFAULT_BATTERY_LRA_AMPS = 185
+export const MIN_BATTERY_LRA_AMPS = 20
+export const MAX_BATTERY_LRA_AMPS = 600
+export const DEFAULT_BATTERY_INSTALL_LOCATION: BatteryInstallLocation = 'unconditioned-garage'
+export const SOFT_STARTER_LRA_REDUCTION_FACTOR = 0.35
 
 // ============================================================================
 // EV Fleet Limits & Defaults

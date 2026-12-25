@@ -1,13 +1,22 @@
 import {
+  DC_EXPANSION_PACK_STANDBY_W,
+  DEFAULT_BATTERY_INSTALL_LOCATION,
+  DEFAULT_BATTERY_LRA_AMPS,
+  DEFAULT_BATTERY_STANDBY_W,
   HOURS_PER_YEAR,
+  MAX_BATTERY_LRA_AMPS,
+  MAX_BATTERY_STANDBY_W,
   MAX_SIMULATION_RESERVE_PCT,
+  MIN_BATTERY_LRA_AMPS,
   MIN_BATTERY_RTE,
   MIN_INVERTER_EFFICIENCY,
   MIN_OFF_GRID_RESERVE_PCT,
+  STACKED_INVERTER_STANDBY_FACTOR,
 } from '../config/constants'
 import { DAYS_IN_MONTH, MONTH_NAMES, MONTH_START_DAY_INDEX } from '../data/climate'
 import { RATE_TIER_COLORS } from '../data/utilities/planBuilders'
 import type {
+  BatteryInstallLocation,
   BatterySpec,
   GridConnectionMode,
   HourlySimulationPoint,
@@ -95,8 +104,9 @@ export function formatHourLabel(hour: number): string {
 }
 
 /**
- * Computes effective power and PV input limits for `batteryUnits` modules under the selected
- * multi-battery hardware architecture ('dc-expansion' vs 'stacked-inverters').
+ * Computes effective power, PV input, continuous standby draw, and 240V motor-surge LRA limits
+ * for `batteryUnits` modules under the selected multi-battery hardware architecture
+ * ('dc-expansion' vs 'stacked-inverters').
  */
 export function getEffectiveBatteryPowerLimits(
   batterySpec: BatterySpec,
@@ -106,6 +116,10 @@ export function getEffectiveBatteryPowerLimits(
   maxDischargeKw: number
   maxInverterAcKw: number
   maxSolarDcKw: number
+  /** Continuous 24/7 inverter + BMS standby idle draw (kW) */
+  standbyKw: number
+  /** Maximum 240V motor-starting Locked Rotor Amps (LRA) surge capability */
+  maxSurgeLraAmps: number
 } {
   if (batteryUnits <= 0) {
     return {
@@ -113,14 +127,30 @@ export function getEffectiveBatteryPowerLimits(
       maxDischargeKw: 0,
       maxInverterAcKw: Infinity,
       maxSolarDcKw: Infinity,
+      standbyKw: 0,
+      maxSurgeLraAmps: 0,
     }
   }
+  const rawStandbyW =
+    typeof batterySpec.standbyPowerW === 'number' && Number.isFinite(batterySpec.standbyPowerW)
+      ? batterySpec.standbyPowerW
+      : DEFAULT_BATTERY_STANDBY_W
+  const baseStandbyW = Math.max(0, Math.min(MAX_BATTERY_STANDBY_W, rawStandbyW))
+  const baseStandbyKw = baseStandbyW / 1000
+  const rawLra =
+    typeof batterySpec.lraRatingAmps === 'number' && Number.isFinite(batterySpec.lraRatingAmps)
+      ? batterySpec.lraRatingAmps
+      : DEFAULT_BATTERY_LRA_AMPS
+  const baseLra = Math.max(MIN_BATTERY_LRA_AMPS, Math.min(MAX_BATTERY_LRA_AMPS, rawLra))
+
   if (batteryUnits === 1) {
     return {
       maxChargeKw: batterySpec.maxChargeKw,
       maxDischargeKw: batterySpec.maxDischargeKw,
       maxInverterAcKw: batterySpec.maxDischargeKw,
       maxSolarDcKw: batterySpec.maxSolarDcKw,
+      standbyKw: baseStandbyKw,
+      maxSurgeLraAmps: baseLra,
     }
   }
   if (batterySpec.expansionArchitecture === 'stacked-inverters') {
@@ -129,14 +159,101 @@ export function getEffectiveBatteryPowerLimits(
       maxDischargeKw: batteryUnits * batterySpec.maxDischargeKw,
       maxInverterAcKw: batteryUnits * batterySpec.maxDischargeKw,
       maxSolarDcKw: batteryUnits * batterySpec.maxSolarDcKw,
+      standbyKw:
+        baseStandbyKw > 0
+          ? baseStandbyKw * (1 + (batteryUnits - 1) * STACKED_INVERTER_STANDBY_FACTOR)
+          : 0,
+      maxSurgeLraAmps: batteryUnits * baseLra,
     }
   }
-  // Default 'dc-expansion': 1 primary hybrid inverter + DC expansion packs sharing AC inverter
+  // Default 'dc-expansion': 1 primary hybrid inverter + passive DC expansion packs sharing AC inverter
   return {
     maxChargeKw: batterySpec.maxChargeWithExpansionKw,
     maxDischargeKw: batterySpec.maxDischargeKw,
     maxInverterAcKw: batterySpec.maxDischargeKw,
     maxSolarDcKw: batterySpec.maxSolarDcKw,
+    standbyKw:
+      baseStandbyKw > 0
+        ? baseStandbyKw + ((batteryUnits - 1) * DC_EXPANSION_PACK_STANDBY_W) / 1000
+        : 0,
+    maxSurgeLraAmps: baseLra,
+  }
+}
+
+export interface BatteryThermalState {
+  /** Effective ambient temperature around the battery enclosure (°C) */
+  effectiveTempC: number
+  /** Cold-weather usable LFP capacity multiplier (0.75–1.00) */
+  capacityFactor: number
+  /** Cold-weather LFP charge acceptance multiplier (0.35–1.00) */
+  chargeRateFactor: number
+  /** Average active internal battery cell heater draw across all modules (kW) */
+  heaterKw: number
+}
+
+/**
+ * Models cold-weather LFP battery thermal derating and active internal cell-heater power draw
+ * across three residential installation environments:
+ * - 'indoor-conditioned': ~20°C year-round (0% derating, 0 W heater)
+ * - 'unconditioned-garage': buffered +7°C+ warmer than freezing outdoor air
+ * - 'outdoor': full outdoor ambient temperature exposure
+ */
+export function computeBatteryThermalState(
+  ambientTempC: number,
+  installationLocation: BatteryInstallLocation | undefined,
+  batteryUnits: number,
+): BatteryThermalState {
+  const safeAmbient = Number.isFinite(ambientTempC)
+    ? Math.max(-60, Math.min(65, ambientTempC))
+    : 15
+  if (batteryUnits <= 0) {
+    return {
+      effectiveTempC: Math.round(safeAmbient * 10) / 10,
+      capacityFactor: 1.0,
+      chargeRateFactor: 1.0,
+      heaterKw: 0,
+    }
+  }
+  const loc = installationLocation ?? DEFAULT_BATTERY_INSTALL_LOCATION
+  if (loc === 'indoor-conditioned') {
+    return {
+      effectiveTempC: 20,
+      capacityFactor: 1.0,
+      chargeRateFactor: 1.0,
+      heaterKw: 0,
+    }
+  }
+
+  const effectiveTempC =
+    loc === 'unconditioned-garage'
+      ? safeAmbient < 15
+        ? Math.max(safeAmbient + 7, 0.55 * safeAmbient + 8.5)
+        : safeAmbient
+      : safeAmbient
+
+  const capacityFactor =
+    effectiveTempC >= 10
+      ? 1.0
+      : effectiveTempC >= 0
+        ? 1 - (10 - effectiveTempC) * 0.008
+        : Math.max(0.75, 0.92 + effectiveTempC * 0.007)
+
+  const chargeRateFactor =
+    effectiveTempC >= 10
+      ? 1.0
+      : effectiveTempC >= 0
+        ? 1 - (10 - effectiveTempC) * 0.035
+        : Math.max(0.35, 0.65 + effectiveTempC * 0.02)
+
+  // Active internal pack heater keeps LFP cells above freezing when enclosure drops below 5°C
+  const heaterKwPerUnit =
+    effectiveTempC >= 5 ? 0 : Math.min(0.25, (5 - effectiveTempC) * 0.01)
+
+  return {
+    effectiveTempC: Math.round(effectiveTempC * 10) / 10,
+    capacityFactor: Math.round(capacityFactor * 1000) / 1000,
+    chargeRateFactor: Math.round(chargeRateFactor * 1000) / 1000,
+    heaterKw: Math.round(heaterKwPerUnit * batteryUnits * 10000) / 10000,
   }
 }
 
@@ -226,6 +343,8 @@ interface DaySimInput {
   reservePct: number
   /** Grid interconnection mode (default: 'grid-tied') */
   gridMode?: GridConnectionMode
+  /** Optional outdoor ambient temperature (°C) for cold-weather battery thermal derating & pack heating */
+  ambientTempC?: number
   /** Optional explicit starting SoC (kWh) for sequential multi-day simulation */
   initialSocKwh?: number
   /** Optional deterministic EV charging kW per hour (excluded from stochastic appliance spike multiplication) */
@@ -262,6 +381,12 @@ interface DaySimOutput {
   totalUnmetLoadKwh: number
   totalSelfConsumedKwh: number
   totalBatteryThroughputKwh: number
+  /** Daily battery inverter/BMS standby idle draw (kWh) */
+  totalStandbyKwh: number
+  /** Daily cold-weather internal cell heater energy draw (kWh) */
+  totalHeaterKwh: number
+  /** Active thermal usable capacity factor for this day (0.75–1.00) */
+  thermalCapacityFactor: number
   maxDemandWindowImportKw: number
   importByPeriodKwh: Record<string, number>
   exportByPeriodKwh: Record<string, number>
@@ -285,6 +410,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
     batteryUnits,
     reservePct,
     gridMode = 'grid-tied',
+    ambientTempC,
     initialSocKwh,
     demandWindowSpikeFactor = 1.0,
     measuredDemandBurstFactor,
@@ -300,7 +426,16 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
   const isZeroExport = gridMode === 'zero-export'
 
   const hasBattery = batteryUnits > 0
-  const totalCapacityKwh = batteryUnits * batterySpec.usableCapacityKwh
+  const thermal = hasBattery
+    ? computeBatteryThermalState(
+        ambientTempC ?? 20,
+        batterySpec.installationLocation,
+        batteryUnits,
+      )
+    : { effectiveTempC: ambientTempC ?? 20, capacityFactor: 1.0, chargeRateFactor: 1.0, heaterKw: 0 }
+
+  const totalCapacityKwh =
+    batteryUnits * batterySpec.usableCapacityKwh * thermal.capacityFactor
   const clampedReservePct = isOffGrid
     ? Math.min(MAX_SIMULATION_RESERVE_PCT, Math.max(MIN_OFF_GRID_RESERVE_PCT, reservePct))
     : Math.min(MAX_SIMULATION_RESERVE_PCT, Math.max(0, reservePct))
@@ -465,16 +600,23 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
       totalUnmetLoadKwh,
       totalSelfConsumedKwh: Math.min(totalLoadKwh, totalSolarKwh, directSolarToLoadKwh),
       totalBatteryThroughputKwh: 0,
+      totalStandbyKwh: 0,
+      totalHeaterKwh: 0,
+      thermalCapacityFactor: 1.0,
       maxDemandWindowImportKw,
       importByPeriodKwh,
       exportByPeriodKwh,
     }
   }
 
-  const { maxChargeKw, maxDischargeKw, maxInverterAcKw } = getEffectiveBatteryPowerLimits(
-    batterySpec,
-    batteryUnits,
-  )
+  const {
+    maxChargeKw: rawMaxChargeKw,
+    maxDischargeKw,
+    maxInverterAcKw,
+    standbyKw,
+  } = getEffectiveBatteryPowerLimits(batterySpec, batteryUnits)
+  const maxChargeKw = rawMaxChargeKw * thermal.chargeRateFactor
+  const parasiticKw = hasBattery ? standbyKw + thermal.heaterKw : 0
 
   const invEff = Math.max(MIN_INVERTER_EFFICIENCY, Math.min(1, batterySpec.inverterEfficiency))
   const oneWayEff = Math.sqrt(
@@ -499,7 +641,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
       tier === 'on-peak' || tier === 'mid-peak' || (hasWindowedDemand && demandFlags[h]) ? 1 : 0
     SCRATCH_IS_PEAK[h] = peak
     if (!peak) {
-      const def = SCRATCH_LOAD[h] - clamped
+      const def = SCRATCH_LOAD[h] + parasiticKw - clamped
       if (def > maxOffPeakNaturalDeficitKw) maxOffPeakNaturalDeficitKw = def
     }
   }
@@ -535,7 +677,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
       // so the battery carries the entire peak window without grid draw (up to physical capacity).
       let requiredStoredAboveMin = 0
       for (let hh = endHour - 1; hh >= startHour; hh--) {
-        const net = SCRATCH_CLAMPED_SOLAR[hh] - SCRATCH_LOAD[hh]
+        const net = SCRATCH_CLAMPED_SOLAR[hh] - (SCRATCH_LOAD[hh] + parasiticKw)
         if (net < 0) {
           requiredStoredAboveMin += -net / oneWayEff
         } else {
@@ -577,7 +719,10 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
   const getMaxGridChargeKwAtHour = (hourIdx: number, solarChargeUsedKw: number): number => {
     let capKw = Math.max(0, maxChargeKw - solarChargeUsedKw)
     if (is24x7Demand) {
-      const currentNetDeficit = Math.max(0, SCRATCH_LOAD[hourIdx] - SCRATCH_CLAMPED_SOLAR[hourIdx])
+      const currentNetDeficit = Math.max(
+        0,
+        SCRATCH_LOAD[hourIdx] + parasiticKw - SCRATCH_CLAMPED_SOLAR[hourIdx],
+      )
       const importHeadroom = Math.max(0, safe24x7PreChargeImportCapKw - currentNetDeficit)
       capKw = Math.min(capKw, importHeadroom)
     }
@@ -599,7 +744,8 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
         SCRATCH_FUTURE_GRID[cur] = accGrid
 
         const surplus =
-          Math.max(0, SCRATCH_CLAMPED_SOLAR[cur] - SCRATCH_LOAD[cur]) + SCRATCH_CLIPPED_DC[cur]
+          Math.max(0, SCRATCH_CLAMPED_SOLAR[cur] - (SCRATCH_LOAD[cur] + parasiticKw)) +
+          SCRATCH_CLIPPED_DC[cur]
         const solarUsed = Math.min(maxChargeKw, surplus)
         if (solarUsed > 0) accSolar += solarUsed * solarChargeEff
         if (canGridChargeHourForWindow(cur, win)) {
@@ -613,7 +759,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
   /**
    * Zero-allocation water-filling demand cap (kW) from current hour `startH` forward across
    * contiguous remaining demand-window deficit hours until the demand window ends OR midday solar
-   * surplus (`solarKw > loadKw + 0.25`) begins refilling the battery.
+   * surplus (`solarKw > loadKw + parasiticKw + 0.25`) begins refilling the battery.
    */
   let lastCapKw = 0
   let lastLaterEnergyForCapKwh = 0
@@ -624,7 +770,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
     for (let step = 0; step < 24; step++) {
       const hh = (startH + step) % 24
       if (!demandFlags[hh]) break
-      const netSolarH = SCRATCH_CLAMPED_SOLAR[hh] - SCRATCH_LOAD[hh]
+      const netSolarH = SCRATCH_CLAMPED_SOLAR[hh] - (SCRATCH_LOAD[hh] + parasiticKw)
       if (step > 0 && netSolarH > 0.25) break
       const def = netSolarH < 0 ? -netSolarH : 0
       SCRATCH_DEFICITS[len++] = def
@@ -724,7 +870,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
 
       let batteryFlowKw = 0 // + charging (AC-side net), - discharging (AC-side net)
       let dcClippedCapturedKw = 0
-      const netSolarAc = solarKw - loadKw
+      const netSolarAc = solarKw - (loadKw + parasiticKw)
 
       if (hasBattery && totalCapacityKwh > 0) {
         const headroomStoredKwh = Math.max(0, totalCapacityKwh - socKwh)
@@ -805,7 +951,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
                   let neededAboveFloor = 0
                   for (let step = 1; step < 24; step++) {
                     const hh = (h + step) % 24
-                    const netSolarH = SCRATCH_CLAMPED_SOLAR[hh] - SCRATCH_LOAD[hh]
+                    const netSolarH = SCRATCH_CLAMPED_SOLAR[hh] - (SCRATCH_LOAD[hh] + parasiticKw)
                     if (netSolarH > 0.25) break
                     const defH = netSolarH < 0 ? -netSolarH : 0
                     const above = defH - floorKw
@@ -909,10 +1055,10 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
 
       socKwh = Math.max(minEnergyKwh, Math.min(totalCapacityKwh, socKwh))
 
-      // Net power balance after solar and battery:
+      // Net power balance after solar, battery, and inverter/thermal overhead:
       // rawNetKw > 0 => power deficit (grid import, or unmet/generator load when off-grid)
       // rawNetKw < 0 => excess solar (grid export when grid-tied, or inverter-curtailed solar in zero-export/off-grid)
-      const rawNetKw = loadKw + batteryFlowKw - solarKw
+      const rawNetKw = loadKw + parasiticKw + batteryFlowKw - solarKw
       let gridImportKw = 0
       let gridExportKw = 0
       let curtailedSolarKw = 0
@@ -941,6 +1087,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
           const rSolar = Math.round(deliveredSolarKw * 1000) / 1000
           const rCurt = Math.round(curtailedSolarKw * 1000) / 1000
           const rLoad = Math.round(loadKw * 1000) / 1000
+          const rParasitic = Math.round(parasiticKw * 1000) / 1000
           const rFlow = Math.round(batteryFlowKw * 1000) / 1000
           const rImp = Math.round(gridImportKw * 1000) / 1000
           const rExp = Math.round(gridExportKw * 1000) / 1000
@@ -961,6 +1108,7 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
             solarKw: rSolar,
             curtailedSolarKw: rCurt,
             loadKw: rLoad,
+            ...(rParasitic > 0 ? { parasiticLoadKw: rParasitic } : {}),
             batteryFlowKw: rFlow,
             batterySocPct:
               totalCapacityKwh > 0 ? Math.round((socKwh / totalCapacityKwh) * 1000) / 10 : 0,
@@ -1026,6 +1174,9 @@ export function simulateDay(input: DaySimInput): DaySimOutput {
     totalUnmetLoadKwh,
     totalSelfConsumedKwh,
     totalBatteryThroughputKwh,
+    totalStandbyKwh: hasBattery ? standbyKw * 24 : 0,
+    totalHeaterKwh: hasBattery ? thermal.heaterKw * 24 : 0,
+    thermalCapacityFactor: thermal.capacityFactor,
     maxDemandWindowImportKw,
     importByPeriodKwh,
     exportByPeriodKwh,
@@ -1346,6 +1497,9 @@ export function evaluateRatePlan(params: {
     unmetLoadKwh: number
     selfConsumedKwh: number
     batteryThroughputKwh: number
+    standbyKwh: number
+    heaterKwh: number
+    avgThermalCapFactor: number
   }
 
   let rawMonthSims: RawMonthSim[]
@@ -1465,6 +1619,7 @@ export function evaluateRatePlan(params: {
           batteryUnits,
           reservePct: effectiveReservePct,
           gridMode,
+          ambientTempC: siteWeather.dailyMeanTempC[d] ?? climate[11]?.avgTempC ?? 5,
           initialSocKwh: runningSoc,
           precomputedPeriods: cachedPeriods[11][dayTypeIdx],
           precomputedDemandFlags: cachedDemandFlags[11][dayTypeIdx],
@@ -1489,6 +1644,9 @@ export function evaluateRatePlan(params: {
       let unmetLoadKwh = 0
       let selfConsumedKwh = 0
       let batteryThroughputKwh = 0
+      let standbyKwh = 0
+      let heaterKwh = 0
+      let thermalCapFactorSum = 0
       let maxObservedDemandKw = 0
       monthPeriodImp.fill(0)
       monthPeriodExp.fill(0)
@@ -1522,6 +1680,7 @@ export function evaluateRatePlan(params: {
         const startSocToday = runningSoc
 
         fillDayBuffers(dayIdx, m, isWeekend)
+        const dayAmbientTempC = siteWeather.dailyMeanTempC[dayIdx] ?? climate[m]?.avgTempC ?? 15
 
         const dayOut = simulateDay({
           plan,
@@ -1533,6 +1692,7 @@ export function evaluateRatePlan(params: {
           batteryUnits,
           reservePct: effectiveReservePct,
           gridMode,
+          ambientTempC: dayAmbientTempC,
           initialSocKwh: startSocToday,
           precomputedPeriods: cachedPeriods[m][dayTypeIdx],
           precomputedDemandFlags: cachedDemandFlags[m][dayTypeIdx],
@@ -1551,6 +1711,9 @@ export function evaluateRatePlan(params: {
         unmetLoadKwh += dayOut.totalUnmetLoadKwh
         selfConsumedKwh += dayOut.totalSelfConsumedKwh
         batteryThroughputKwh += dayOut.totalBatteryThroughputKwh
+        standbyKwh += dayOut.totalStandbyKwh
+        heaterKwh += dayOut.totalHeaterKwh
+        thermalCapFactorSum += dayOut.thermalCapacityFactor
         if (dayOut.maxDemandWindowImportKw > maxObservedDemandKw) {
           maxObservedDemandKw = dayOut.maxDemandWindowImportKw
         }
@@ -1629,6 +1792,8 @@ export function evaluateRatePlan(params: {
               batteryUnits,
               reservePct: effectiveReservePct,
               gridMode,
+              ambientTempC:
+                siteWeather.dailyMeanTempC[worstDemandDayIdx] ?? climate[m]?.avgTempC ?? 15,
               initialSocKwh: worstDemandStartSoc,
               measuredDemandBurstFactor: burstFactor,
               precomputedPeriods: cachedPeriods[m][dTypeIdx],
@@ -1654,6 +1819,8 @@ export function evaluateRatePlan(params: {
             batteryUnits,
             reservePct: effectiveReservePct,
             gridMode,
+            ambientTempC:
+              siteWeather.dailyMeanTempC[worstDemandDayIdx] ?? climate[m]?.avgTempC ?? 15,
             initialSocKwh: worstDemandStartSoc,
             demandWindowSpikeFactor: monthlyLoads[m].peakSpikeFactor,
             precomputedPeriods: cachedPeriods[m][dTypeIdx],
@@ -1693,6 +1860,7 @@ export function evaluateRatePlan(params: {
           batteryUnits,
           reservePct: effectiveReservePct,
           gridMode,
+          ambientTempC: climate[m]?.avgTempC ?? 15,
           precomputedPeriods: cachedPeriods[m][1],
           precomputedDemandFlags: cachedDemandFlags[m][1],
         })
@@ -1706,6 +1874,7 @@ export function evaluateRatePlan(params: {
           batteryUnits,
           reservePct: effectiveReservePct,
           gridMode,
+          ambientTempC: climate[m]?.avgTempC ?? 15,
           precomputedPeriods: cachedPeriods[m][0],
           precomputedDemandFlags: cachedDemandFlags[m][0],
         })
@@ -1725,6 +1894,8 @@ export function evaluateRatePlan(params: {
             batteryUnits,
             reservePct: effectiveReservePct,
             gridMode,
+            ambientTempC:
+              siteWeather.dailyMeanTempC[worstWeekdayIdx] ?? climate[m]?.avgTempC ?? 15,
             initialSocKwh: worstWeekdayStartSoc,
             precomputedPeriods: cachedPeriods[m][1],
             precomputedDemandFlags: cachedDemandFlags[m][1],
@@ -1740,6 +1911,8 @@ export function evaluateRatePlan(params: {
             batteryUnits,
             reservePct: effectiveReservePct,
             gridMode,
+            ambientTempC:
+              siteWeather.dailyMeanTempC[worstSundayIdx] ?? climate[m]?.avgTempC ?? 15,
             initialSocKwh: worstSundayStartSoc,
             precomputedPeriods: cachedPeriods[m][0],
             precomputedDemandFlags: cachedDemandFlags[m][0],
@@ -1767,6 +1940,9 @@ export function evaluateRatePlan(params: {
         unmetLoadKwh,
         selfConsumedKwh,
         batteryThroughputKwh,
+        standbyKwh,
+        heaterKwh,
+        avgThermalCapFactor: thermalCapFactorSum / Math.max(1, days),
       }
     })
   } else {
@@ -1806,6 +1982,8 @@ export function evaluateRatePlan(params: {
         sundayKw = weProf.map((v) => v * scale)
       }
 
+      const monthAmbientTempC = climate[m]?.avgTempC ?? 15
+
       // Standard representative day curves (used for the 24-hour Simulated Standard Day chart)
       const weekdaySim = simulateDay({
         plan,
@@ -1817,6 +1995,7 @@ export function evaluateRatePlan(params: {
         batteryUnits,
         reservePct: effectiveReservePct,
         gridMode,
+        ambientTempC: monthAmbientTempC,
       })
 
       const sundaySim = simulateDay({
@@ -1829,6 +2008,7 @@ export function evaluateRatePlan(params: {
         batteryUnits,
         reservePct: effectiveReservePct,
         gridMode,
+        ambientTempC: monthAmbientTempC,
       })
 
       // Energy-preserving 2-regime weather & load variance (Clear/Normal days vs. Cloudy/High-Load days):
@@ -1919,6 +2099,7 @@ export function evaluateRatePlan(params: {
                 batteryUnits,
                 reservePct: effectiveReservePct,
                 gridMode,
+                ambientTempC: monthAmbientTempC,
                 initialSocKwh: runningSoc,
               })
               runningSoc = dayOut.endingSocKwh
@@ -1944,6 +2125,9 @@ export function evaluateRatePlan(params: {
               totalUnmetLoadKwh: avg((o) => o.totalUnmetLoadKwh),
               totalSelfConsumedKwh: avg((o) => o.totalSelfConsumedKwh),
               totalBatteryThroughputKwh: avg((o) => o.totalBatteryThroughputKwh),
+              totalStandbyKwh: avg((o) => o.totalStandbyKwh),
+              totalHeaterKwh: avg((o) => o.totalHeaterKwh),
+              thermalCapacityFactor: avg((o) => o.thermalCapacityFactor),
               maxDemandWindowImportKw: 0,
               importByPeriodKwh: {},
               exportByPeriodKwh: {},
@@ -1963,6 +2147,7 @@ export function evaluateRatePlan(params: {
           batteryUnits,
           reservePct: effectiveReservePct,
           gridMode,
+          ambientTempC: monthAmbientTempC,
         })
 
         const disturbedDay = simulateDay({
@@ -1975,6 +2160,7 @@ export function evaluateRatePlan(params: {
           batteryUnits,
           reservePct: effectiveReservePct,
           gridMode,
+          ambientTempC: monthAmbientTempC,
         })
 
         const mixedImportByPeriod: Record<string, number> = {}
@@ -2008,6 +2194,13 @@ export function evaluateRatePlan(params: {
             totalBatteryThroughputKwh:
               wClear * clearDay.totalBatteryThroughputKwh +
               wDisturbed * disturbedDay.totalBatteryThroughputKwh,
+            totalStandbyKwh:
+              wClear * clearDay.totalStandbyKwh + wDisturbed * disturbedDay.totalStandbyKwh,
+            totalHeaterKwh:
+              wClear * clearDay.totalHeaterKwh + wDisturbed * disturbedDay.totalHeaterKwh,
+            thermalCapacityFactor:
+              wClear * clearDay.thermalCapacityFactor +
+              wDisturbed * disturbedDay.thermalCapacityFactor,
             maxDemandWindowImportKw: Math.max(
               clearDay.maxDemandWindowImportKw,
               disturbedDay.maxDemandWindowImportKw,
@@ -2041,6 +2234,7 @@ export function evaluateRatePlan(params: {
                 batteryUnits,
                 reservePct: effectiveReservePct,
                 gridMode,
+                ambientTempC: monthAmbientTempC,
               }),
             ).agg
           : sundayAgg
@@ -2061,6 +2255,7 @@ export function evaluateRatePlan(params: {
                 batteryUnits,
                 reservePct: effectiveReservePct,
                 gridMode,
+                ambientTempC: monthAmbientTempC,
               }),
             ).agg
           : sundayAgg
@@ -2093,6 +2288,7 @@ export function evaluateRatePlan(params: {
             batteryUnits,
             reservePct: effectiveReservePct,
             gridMode,
+            ambientTempC: monthAmbientTempC,
             measuredDemandBurstFactor: measuredBurst,
           })
           peakDemandKw = peakEventSim.maxDemandWindowImportKw
@@ -2108,6 +2304,7 @@ export function evaluateRatePlan(params: {
             batteryUnits,
             reservePct: effectiveReservePct,
             gridMode,
+            ambientTempC: monthAmbientTempC,
             demandWindowSpikeFactor: peakSpikeFactor,
           })
           peakDemandKw = peakEventSim.maxDemandWindowImportKw
@@ -2155,6 +2352,9 @@ export function evaluateRatePlan(params: {
         unmetLoadKwh: blend((s) => s.totalUnmetLoadKwh),
         selfConsumedKwh: blend((s) => s.totalSelfConsumedKwh),
         batteryThroughputKwh: blend((s) => s.totalBatteryThroughputKwh),
+        standbyKwh: blend((s) => s.totalStandbyKwh),
+        heaterKwh: blend((s) => s.totalHeaterKwh),
+        avgThermalCapFactor: weekdaySim.thermalCapacityFactor,
       }
     })
   }
@@ -2402,6 +2602,9 @@ export function evaluateRatePlan(params: {
       unmetLoadKwh: Math.round(sim.unmetLoadKwh),
       selfConsumedKwh: Math.round(sim.selfConsumedKwh),
       batteryThroughputKwh: Math.round(sim.batteryThroughputKwh),
+      batteryOverheadKwh: Math.round((sim.standbyKwh + sim.heaterKwh) * 10) / 10,
+      thermalCapacityDeratePct:
+        Math.round(Math.max(0, (1 - sim.avgThermalCapFactor) * 100) * 10) / 10,
       peakDemandKw: Math.round(sim.peakDemandKw * 100) / 100,
       baseChargeUsd: Math.round(baseChargeUsd * 100) / 100,
       energyChargeUsd: Math.round(energyChargeUsd * 100) / 100,
@@ -2445,16 +2648,40 @@ export function evaluateRatePlan(params: {
       ? Math.round(Math.max(0, (1 - annualUnmetLoadKwh / annualLoadKwh) * 100) * 10) / 10
       : 100
 
-  // Peak winter daily load (Nov–Feb) for off-grid days-of-autonomy calculation
+  // Peak winter daily load (Nov–Feb) for off-grid days-of-autonomy calculation,
+  // incorporating cold-weather thermal capacity derating and battery standby/heater draw
+  const winterIndices = [0, 1, 10, 11]
   const peakWinterDailyKwh = Math.max(
     1,
-    ...[0, 1, 10, 11].map(
-      (idx) => (monthResultsByIdx[idx]?.homeLoadKwh ?? 0) / Math.max(1, DAYS_IN_MONTH[idx]),
+    ...winterIndices.map(
+      (idx) =>
+        ((monthResultsByIdx[idx]?.homeLoadKwh ?? 0) +
+          (monthResultsByIdx[idx]?.batteryOverheadKwh ?? 0)) /
+        Math.max(1, DAYS_IN_MONTH[idx]),
     ),
   )
+  const avgWinterThermalCapFactor =
+    batteryUnits > 0
+      ? winterIndices.reduce((s, idx) => s + (rawMonthSims[idx]?.avgThermalCapFactor ?? 1), 0) /
+        winterIndices.length
+      : 1
   const usableBatteryKwh =
-    batteryUnits * batterySpec.usableCapacityKwh * (1 - effectiveReservePct / 100)
+    batteryUnits *
+    batterySpec.usableCapacityKwh *
+    avgWinterThermalCapFactor *
+    (1 - effectiveReservePct / 100)
   const winterDaysOfAutonomy = Math.round((usableBatteryKwh / peakWinterDailyKwh) * 10) / 10
+
+  const annualBatteryStandbyKwh =
+    batteryUnits > 0 ? Math.round(rawMonthSims.reduce((s, x) => s + x.standbyKwh, 0)) : 0
+  const annualBatteryHeaterKwh =
+    batteryUnits > 0 ? Math.round(rawMonthSims.reduce((s, x) => s + x.heaterKwh, 0)) : 0
+  const worstMonthThermalDeratePct =
+    batteryUnits > 0
+      ? Math.round(
+          Math.max(0, ...rawMonthSims.map((x) => (1 - x.avgThermalCapFactor) * 100)) * 10,
+        ) / 10
+      : 0
 
   return {
     gridConnectionMode: gridMode,
@@ -2467,6 +2694,9 @@ export function evaluateRatePlan(params: {
     systemSizeKw: Math.round(((panelCount * panelSpec.wattageW) / 1000) * 100) / 100,
     batteryUnits,
     batteryCapacityKwh: Math.round(batteryUnits * batterySpec.usableCapacityKwh * 10) / 10,
+    annualBatteryStandbyKwh,
+    annualBatteryHeaterKwh,
+    worstMonthThermalDeratePct,
     annualLoadKwh,
     annualSolarKwh,
     annualCurtailedSolarKwh,

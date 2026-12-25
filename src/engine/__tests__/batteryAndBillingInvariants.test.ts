@@ -134,11 +134,11 @@ describe('Battery Dispatch, Energy Conservation & Billing Invariants', () => {
               }
 
               // Exact hourly delivered power balance (pt.solarKw is post-curtailment delivered solar):
-              // Sources (delivered solar + import + unmet + discharge) === Sinks (load + export + charge)
+              // Sources (delivered solar + import + unmet + discharge) === Sinks (load + parasitic + export + charge)
               const discharge = Math.max(0, -pt.batteryFlowKw)
               const charge = Math.max(0, pt.batteryFlowKw)
               const sources = pt.solarKw + pt.gridImportKw + pt.unmetLoadKw + discharge
-              const sinks = pt.loadKw + pt.gridExportKw + charge
+              const sinks = pt.loadKw + (pt.parasiticLoadKw ?? 0) + pt.gridExportKw + charge
               expect(
                 sources,
                 `Power balance mismatch mode=${gridMode} arch=${arch} res=${reservePct} bat=${batteryUnits} h=${pt.hour}`,
@@ -155,6 +155,8 @@ describe('Battery Dispatch, Energy Conservation & Billing Invariants', () => {
   it('handles zero-load, zero-solar, and extreme reserve edge cases in simulateDay without NaN', () => {
     const flat = makeStandardPlan({ id: 'edge-flat', code: 'F1', base: 15, rate: 0.15 })
     const zero24 = new Array<number>(24).fill(0)
+    // Zero-load, zero-solar with 0 W standby -> strictly 0 kWh import/export/unmet
+    const zeroStandbyBat = { ...BATTERY_CATALOG[0], standbyPowerW: 0, installationLocation: 'indoor-conditioned' as const }
     for (const gridMode of ['grid-tied', 'zero-export', 'off-grid'] as const) {
       const out = simulateDay({
         plan: flat,
@@ -162,7 +164,7 @@ describe('Battery Dispatch, Energy Conservation & Billing Invariants', () => {
         dayOfWeek: 1,
         hourlySolarKw: zero24,
         hourlyLoadKw: zero24,
-        batterySpec: BATTERY_CATALOG[0],
+        batterySpec: zeroStandbyBat,
         batteryUnits: 1,
         reservePct: 20,
         gridMode,
@@ -172,6 +174,37 @@ describe('Battery Dispatch, Energy Conservation & Billing Invariants', () => {
       expect(out.totalUnmetLoadKwh).toBeCloseTo(0, 4)
       expect(out.totalCurtailedSolarKwh).toBeCloseTo(0, 4)
     }
+
+    // Zero-load, zero-solar with default 60 W indoor standby -> exact 1.44 kWh/day parasitic draw
+    const indoorDefaultBat = { ...BATTERY_CATALOG[0], installationLocation: 'indoor-conditioned' as const }
+    const outStandbyGrid = simulateDay({
+      plan: flat,
+      month: 0,
+      dayOfWeek: 1,
+      hourlySolarKw: zero24,
+      hourlyLoadKw: zero24,
+      batterySpec: indoorDefaultBat,
+      batteryUnits: 1,
+      reservePct: 20,
+      gridMode: 'grid-tied',
+    })
+    expect(outStandbyGrid.totalLoadKwh).toBeCloseTo(0, 4)
+    expect(outStandbyGrid.totalStandbyKwh).toBeCloseTo(1.44, 4)
+    expect(outStandbyGrid.totalGridImportKwh).toBeCloseTo(1.44, 3)
+
+    const outStandbyOffGrid = simulateDay({
+      plan: flat,
+      month: 0,
+      dayOfWeek: 1,
+      hourlySolarKw: zero24,
+      hourlyLoadKw: zero24,
+      batterySpec: indoorDefaultBat,
+      batteryUnits: 1,
+      reservePct: 20,
+      gridMode: 'off-grid',
+    })
+    expect(outStandbyOffGrid.totalUnmetLoadKwh).toBeCloseTo(1.44, 3)
+    expect(outStandbyOffGrid.totalGridImportKwh).toBeCloseTo(0, 4)
 
     // formatHourLabel handles out-of-range and negative hours cleanly
     expect(formatHourLabel(0)).toBe('12 AM')

@@ -465,12 +465,18 @@ export function parseGreenButtonXml(rawXml: string, fileName: string): FileParse
 
       const startSec = Number(startRaw)
       const val = Number(valRaw)
+      // Reject non-finite values or implausible epoch timestamps (outside 1990–2100)
       if (!Number.isFinite(startSec) || !Number.isFinite(val)) continue
+      if (startSec < 631_152_000 || startSec > 4_102_444_800) continue
 
-      const durSec =
-        durRaw !== null && Number.isFinite(Number(durRaw)) && Number(durRaw) > 0
-          ? Number(durRaw)
-          : meta.intervalLengthSec
+      let durSec: number
+      if (durRaw !== null) {
+        const parsedDur = Number(durRaw)
+        if (!Number.isFinite(parsedDur) || parsedDur <= 0 || parsedDur > 86_400) continue
+        durSec = parsedDur
+      } else {
+        durSec = meta.intervalLengthSec
+      }
       const durMin = Math.max(1, Math.round(durSec / 60))
 
       // uom 72 = Watt-hours (Wh), uom 38 = Watts (W)
@@ -791,7 +797,32 @@ export function parseIntervalCsv(
 
   let schema: DetectedCsvSchema | null = null
   if (customMapping) {
-    const headers = rows[customMapping.headerRowIndex] ?? rows[0]
+    if (
+      customMapping.headerRowIndex < 0 ||
+      customMapping.headerRowIndex >= rows.length
+    ) {
+      return {
+        status: 'error',
+        fileName,
+        message: 'Custom CSV header row index is out of range for this file.',
+      }
+    }
+    const headers = rows[customMapping.headerRowIndex]
+    const colCount = headers.length
+    if (
+      customMapping.dateColumnIndex < 0 ||
+      customMapping.dateColumnIndex >= colCount ||
+      customMapping.valueColumnIndex < 0 ||
+      customMapping.valueColumnIndex >= colCount ||
+      (customMapping.timeColumnIndex !== null &&
+        (customMapping.timeColumnIndex < 0 || customMapping.timeColumnIndex >= colCount))
+    ) {
+      return {
+        status: 'error',
+        fileName,
+        message: 'One or more custom CSV column indices are out of range.',
+      }
+    }
     schema = {
       headerRowIndex: customMapping.headerRowIndex,
       headers,

@@ -1,3 +1,8 @@
+import {
+  DEFAULT_BATTERY_INSTALL_LOCATION,
+  DEFAULT_BATTERY_LRA_AMPS,
+  DEFAULT_BATTERY_STANDBY_W,
+} from '../config/constants'
 import type { BatterySpec, SolarPanelSpec } from '../types/models'
 
 /**
@@ -20,6 +25,9 @@ export const BATTERY_CATALOG: BatterySpec[] = [
     mpptChannels: 6,
     maxUnits: 4, // 1 primary module + up to 3 expansion modules (54 kWh)
     expansionArchitecture: 'dc-expansion',
+    standbyPowerW: DEFAULT_BATTERY_STANDBY_W,
+    installationLocation: DEFAULT_BATTERY_INSTALL_LOCATION,
+    lraRatingAmps: DEFAULT_BATTERY_LRA_AMPS,
     baseUnitCostUsd: 13500,
     expansionUnitCostUsd: 8800,
     warrantyYears: 10,
