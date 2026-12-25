@@ -96,78 +96,7 @@ export const EquipmentSection: React.FC<EquipmentSectionProps> = React.memo(({
           })}
         </div>
 
-        {/* Battery Installation Location (Cold-Weather LFP Thermal Derating) */}
-        <div className="space-y-2">
-          <div className="flex items-center gap-1 text-xs font-semibold text-[#171917]">
-            <span>
-              Battery installation environment (
-              <GlossaryTerm id="thermal-derating">cold-weather LFP derating</GlossaryTerm>)
-            </span>
-            <InfoTooltip
-              align="left"
-              label="How battery installation location affects winter performance"
-              text="LFP battery cells temporarily lose usable capacity and charge rate below 10°C (50°F) and engage internal cell heaters below 5°C (41°F). Conditioned spaces stay near 20°C year-round; unconditioned garages buffer deep winter freezes; outdoor exterior walls experience full ambient cold."
-            />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {(
-              [
-                {
-                  id: 'indoor-conditioned',
-                  title: 'Conditioned Indoor',
-                  desc: 'Climate-controlled utility room or basement (~68°F / 20°C year-round). Zero cold derating or heater draw.',
-                },
-                {
-                  id: 'unconditioned-garage',
-                  title: 'Unconditioned Garage',
-                  desc: 'Attached or detached unheated garage (buffers freezes by ~12–15°F). Mild winter derating in cold climates.',
-                },
-                {
-                  id: 'outdoor',
-                  title: 'Outdoor Exterior Wall',
-                  desc: 'Exposed to outdoor winter ambient temps. Models cold capacity loss (up to −25%), charge throttling & pack heating.',
-                },
-              ] as Array<{ id: BatteryInstallLocation; title: string; desc: string }>
-            ).map((opt) => {
-              const activeLoc =
-                batterySpec.installationLocation ?? DEFAULT_BATTERY_INSTALL_LOCATION
-              const isSelected = activeLoc === opt.id
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() =>
-                    onChangeBatterySpec({
-                      ...batterySpec,
-                      installationLocation: opt.id,
-                    })
-                  }
-                  className={`text-left rounded border p-3 transition-colors cursor-pointer space-y-1 ${
-                    isSelected
-                      ? 'border-[#171917] bg-white ring-1 ring-[#171917]'
-                      : 'border-[#D9D4C9] bg-[#FAF9F6] hover:border-[#868B84]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#171917]">{opt.title}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num uppercase ${
-                        isSelected
-                          ? 'bg-[#171917] text-[#F5F3EE]'
-                          : 'border border-[#C8C3B8] text-[#5A5F5A]'
-                      }`}
-                    >
-                      {isSelected ? 'Selected' : 'Select'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#5A5F5A] leading-relaxed">{opt.desc}</p>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <div className="flex flex-col justify-between gap-1.5">
             <div className="flex items-start gap-1">
               <label className="text-xs font-medium text-[#5A5F5A] leading-snug">
